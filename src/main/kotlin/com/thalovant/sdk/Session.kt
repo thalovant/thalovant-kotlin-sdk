@@ -152,6 +152,10 @@ public fun alive(client: ThalovantClient?): Boolean = client != null && client.t
  * up, as a [StateFlow]. Subscriptions made with [on] follow every client the
  * session builds.
  *
+ * A refusal ([ThalovantRuntimeException]) and a request the hub handled with
+ * nothing to say ([ThalovantNoReplyException]) are the hub answering, and the
+ * link is kept; any other failure of a call drops it.
+ *
  * A failed admitted call is never replayed; Ask may trigger an action. Calls
  * take turns, except [reply]: an answer to something the hub asked goes out
  * on the live link at once, even while an [ask] is waiting for its own reply.
@@ -249,7 +253,10 @@ public class HubSession(connect: suspend () -> ThalovantClient,
         if(current != null && !alive(current))drop()
         val connected=ensure()
         try { block(connected) }
+        // A refusal, or a request handled with nothing to say: either one is
+        // the hub answering, so the link stays.
         catch(error: ThalovantRuntimeException) { throw error }
+        catch(error: ThalovantNoReplyException) { throw error }
         catch(error: Exception) { cleanupAfterFailure(error);throw error }
     }
     public suspend fun ask(text: String,timeoutMs: Long=12000,lang: String="en-us",sessionId: String?=null,

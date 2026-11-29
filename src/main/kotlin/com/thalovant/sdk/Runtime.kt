@@ -139,7 +139,13 @@ public suspend fun ThalovantClient.sendCode(
         contextWithCorrelation(merged, sessionId ?: newSessionId(), identity.siteId, lang, requestId ?: newRequestId()))
 }
 
-/** Direct HiveMind query/cascade exchange, strictly scoped by query id. Never automatically replayed. */
+/**
+ * Direct HiveMind query/cascade exchange, strictly scoped by query id. Never automatically replayed.
+ *
+ * Throws [ThalovantNoReplyException] when the hub sent `hive.query.complete`
+ * with no speech and no failure, and a plain [ThalovantTimeoutException] when
+ * [timeoutMs] passes without the hub completing the query.
+ */
 public suspend fun ThalovantClient.query(
     text: String, timeoutMs: Long = 12000, lang: String = "en-us", sessionId: String? = null,
     requestId: String? = null, queryId: String? = null, context: JsonObject = EMPTY_JSON_OBJECT,
@@ -211,7 +217,8 @@ public suspend fun ThalovantClient.query(
             synchronized(lock) {
                 if (fragments.isEmpty()) {
                     if (failure != null) throw ThalovantRuntimeException("Hub reported ${failure!!.name}.")
-                    throw ThalovantTimeoutException("Hub completed the query without a speak reply.")
+                    // Without a failure, only `hive.query.complete` ends the wait normally.
+                    throw ThalovantNoReplyException("Hub completed the query without a speak reply.")
                 }
                 val terminalFailure = failure?.takeIf { it.name in listOf(ThalovantEvents.POLICY_DENIED, ThalovantEvents.QUERY_TIMEOUT) }
                 return ThalovantReply(fragments.joinToString(" "), fragments.toList(), terminalFailure == null, terminalFailure == null,

@@ -210,13 +210,6 @@ public class ThalovantClient(
     }
 
     /**
-     * Sends an utterance and aggregates the correlated `speak` replies, mirroring
-     * the Node SDK `ask()` semantics: replies are matched by request id, the call
-     * waits for `ovos.utterance.handled` or a first reply, optionally waits
-     * [emptyReplyWaitMs] for a late reply, then settles [replySettleMs] to catch
-     * trailing fragments.
-     */
-    /**
      * Listen to one of the hive's own frame kinds.
      *
      * A hub relays more than this client's conversation: `broadcast` is aimed
@@ -377,6 +370,18 @@ public class ThalovantClient(
         return JsonObject(next)
     }
 
+    /**
+     * Sends an utterance and aggregates the correlated `speak` replies, mirroring
+     * the Node SDK `ask()` semantics: replies are matched by request id, the call
+     * waits for `ovos.utterance.handled` or a first reply, optionally waits
+     * [emptyReplyWaitMs] for a late reply, then settles [replySettleMs] to catch
+     * trailing fragments.
+     *
+     * Throws [ThalovantNoReplyException] when the hub marked the request handled
+     * and spoke nothing, with no intent failure, and a plain
+     * [ThalovantTimeoutException] when [timeoutMs] passes without the hub saying
+     * it finished.
+     */
     public suspend fun ask(
         text: String,
         timeoutMs: Long = 12000,
@@ -523,7 +528,10 @@ public class ThalovantClient(
                 synchronized(lock) {
                     operationFailure?.let { throw it }
                     val failure = failureEvent ?: if (fragments.isEmpty()) softFailureEvent else null
-                    if (failure == null && fragments.isEmpty()) throw ThalovantTimeoutException("Hub handled the utterance without a speak reply within the request budget.")
+                    // Nothing said and no failure gets here only through
+                    // `ovos.utterance.handled`: a deadline with nothing from
+                    // the hub has already thrown the plain timeout above.
+                    if (failure == null && fragments.isEmpty()) throw ThalovantNoReplyException("Hub handled the utterance without a speak reply within the request budget.")
                     if (failure != null && fragments.isEmpty()) {
                         // Typed: a refusal, a question the hub has nothing
                         // for, and a fault need three different sentences.

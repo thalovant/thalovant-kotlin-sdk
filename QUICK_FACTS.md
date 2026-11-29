@@ -3,8 +3,9 @@
 | Fact | Value |
 | :--- | :--- |
 | Package | com.thalovant:thalovant-sdk (Maven) |
-| Version | 0.11.0 (build.gradle.kts, `SDK_VERSION` in Constants.kt) |
+| Version | 0.11.3 (build.gradle.kts, `SDK_VERSION` in Constants.kt) |
 | Public surface | ThalovantClient, ThalovantControlPlane, HubSession (src/main/kotlin/com/thalovant/sdk) |
+| Nothing said | `ThalovantNoReplyException` (a `ThalovantTimeoutException`): the hub finished an `ask()` or `query()` without speech; `HubSession` keeps its link. A plain `ThalovantTimeoutException`: the hub never said it finished |
 | Sign-in entry points | `ThalovantControlPlane.interactiveLogin(InteractiveLoginOptions)` (chooser), `browserLogin(BrowserLoginOptions)` (PKCE on a `127.0.0.1` loopback redirect, RFC 8252), `loginWithBrowser(DeviceLoginOptions)` (device login, RFC 8628), `login(email, password)` |
 | Browser sign-in pieces | `NativeSignIn.browserAuthorizationUrl`, `loopbackRedirectUri`, `newState`, `canOpenBrowser`, `defaultDeviceName`, `SDK_CLIENT_ID` (`thalovant-sdk`); `NativeSignInConfig.fromJson`; `LoginMethod` (NativeSignIn.kt, BrowserLogin.kt, Loopback.kt) |
 | Browser sign-in on Android | not supported: `interactiveLogin()` picks a device login there; an app uses `NativeSignIn.begin` and its own redirect |

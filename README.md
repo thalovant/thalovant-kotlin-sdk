@@ -32,7 +32,7 @@ Full documentation: <https://docs.thalovant.com/developers/sdks/kotlin/>
 
 ```kotlin
 dependencies {
-    implementation("com.thalovant:thalovant-sdk:0.11.2")
+    implementation("com.thalovant:thalovant-sdk:0.11.3")
 }
 ```
 
@@ -70,6 +70,11 @@ Keep `result.identity` secret, and treat the raw `result.hub` and
 credentials. The default `result.asJson()` redacts all of them and is safe to
 log. `result.asJson(includeSecrets = true)` returns the real secrets, so never
 log or persist it.
+
+A hub can finish a request and say nothing, as for "stop" or a command that
+only acts. `ask()` and `query()` then throw `ThalovantNoReplyException`, a
+subtype of `ThalovantTimeoutException`, and a `HubSession` keeps its link. A
+plain `ThalovantTimeoutException` means the hub never said it finished.
 
 ## Sign in
 

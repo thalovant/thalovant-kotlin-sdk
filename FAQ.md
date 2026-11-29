@@ -30,6 +30,10 @@ Open the printed URL (`Opening your browser to sign in to Thalovant. If it does 
 **The consent page sent back an error. Why is `errorCode` null?**
 A single `error=access_denied` is a denial: it throws `ThalovantDeviceLoginDeniedException`, which has no `errorCode` at all. Any other `error` fails the sign-in with a `ThalovantApiException` with no status. Its `errorCode` is the error when it is one of RFC 6749's codes (`invalid_request`, `unauthorized_client`, `unsupported_response_type`, `invalid_scope`, `server_error`, `temporarily_unavailable`, or an `access_denied` given more than once), and null otherwise. Anything else is a value the page chose, which could be the state or a code, so it never reaches an error.
 
+## Why does "stop" end in `ThalovantNoReplyException`?
+
+The hub marked the request handled and sent no speech, which is how a "stop" or a command that only acts ends. From 0.11.3, `ask()` and `query()` say so with `ThalovantNoReplyException`. It is a subtype of `ThalovantTimeoutException`, so catch it first if you want to treat it differently. A `HubSession` keeps its connection on it. A plain `ThalovantTimeoutException` means the deadline passed without the hub saying it finished.
+
 ## Does printing `NativeSignIn.Begun` leak the PKCE verifier?
 
 Not from 0.11.2: `toString()` shows `<redacted>` for `verifier` and `state`. 0.11.1 and earlier printed them (the class is a `data class`).
