@@ -3,12 +3,13 @@
 | Fact | Value |
 | :--- | :--- |
 | Package | com.thalovant:thalovant-sdk (Maven) |
-| Version | 0.11.0 (build.gradle.kts, `SDK_VERSION` in Constants.kt) |
+| Version | 0.11.3 (build.gradle.kts, `SDK_VERSION` in Constants.kt) |
 | Public surface | ThalovantClient, ThalovantControlPlane, HubSession (src/main/kotlin/com/thalovant/sdk) |
+| Nothing said | `ThalovantNoReplyException` (a `ThalovantTimeoutException`): the hub finished an `ask()` or `query()` with no speech and no intent failure; `HubSession` keeps its link. A plain `ThalovantTimeoutException`: the hub never said it finished |
 | Sign-in entry points | `ThalovantControlPlane.interactiveLogin(InteractiveLoginOptions)` (chooser), `browserLogin(BrowserLoginOptions)` (PKCE on a `127.0.0.1` loopback redirect, RFC 8252), `loginWithBrowser(DeviceLoginOptions)` (device login, RFC 8628), `login(email, password)` |
 | Browser sign-in pieces | `NativeSignIn.browserAuthorizationUrl`, `loopbackRedirectUri`, `newState`, `canOpenBrowser`, `defaultDeviceName`, `SDK_CLIENT_ID` (`thalovant-sdk`); `NativeSignInConfig.fromJson`; `LoginMethod` (NativeSignIn.kt, BrowserLogin.kt, Loopback.kt) |
 | Browser sign-in on Android | not supported: `interactiveLogin()` picks a device login there; an app uses `NativeSignIn.begin` and its own redirect |
-| Parity | consumer of the Python reference; acknowledges digests `57c7e71f6456` (current) and `6dfb3bb31ac7` (final candidate, thalovant-python-sdk#113 at `39e31d8`) in `contracts/sdk-parity.json` |
+| Parity | consumer of the Python reference; `contracts/sdk-parity.json` acknowledges, after the earlier digests, `5a17762611ba` (Python main) and `e1c20e173380` (candidate, thalovant-python-sdk#119) |
 | Conformance | vectors vendored in `src/test/resources/thalovant/` (`browser-login-vectors.json`: 119 cases); results in `contracts/conformance-results.json` (`THALOVANT_CONFORMANCE_OUT`) |
 | Connection kinds | `CONNECTION_TYPE_HOME_ASSISTANT`, `CONNECTION_TYPE_CONNECTOR` (a home bridge; ids in `spec.connectors`); `ConnectionProblemCode` and the typed exceptions of `Errors.kt`; `BootstrapIdentityResult.serves`, `servesWarning`, `replayed`; a replayed create throws `ThalovantCredentialsNotReplayedException` (needs thalovant-api #521) |
 | Chat apps (`/v1/bridges`) | not covered (`chat-apps` not applicable); see the Python, Node, Go or Rust SDK or the MCP server |

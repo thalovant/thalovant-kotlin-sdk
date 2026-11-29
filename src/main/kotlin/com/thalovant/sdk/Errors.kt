@@ -77,8 +77,27 @@ public open class ThalovantConnectionException(message: String, cause: Throwable
  */
 public interface ThalovantTimeout
 
-/** Deadlines exceeded while waiting on the hub. */
-public class ThalovantTimeoutException(message: String) : ThalovantException(message), ThalovantTimeout
+/**
+ * Deadlines exceeded while waiting on the hub.
+ *
+ * Open since 0.11.3 for [ThalovantNoReplyException].
+ */
+public open class ThalovantTimeoutException(message: String) : ThalovantException(message), ThalovantTimeout
+
+/**
+ * The hub finished an ask or a query and spoke nothing.
+ *
+ * The hub did answer: it marked the request handled
+ * (`ovos.utterance.handled` for [ThalovantClient.ask], `hive.query.complete`
+ * for [ThalovantClient.query]) with no speech and no intent failure. A "stop",
+ * or a command that only acts, ends this way. A deadline that passes without
+ * the hub saying it finished is a plain [ThalovantTimeoutException], never
+ * this.
+ *
+ * Still a [ThalovantTimeoutException] and a [ThalovantTimeout], so code
+ * written before it keeps working, and [HubSession] keeps its link on it.
+ */
+public class ThalovantNoReplyException(message: String) : ThalovantTimeoutException(message)
 
 /**
  * A hub had not admitted a new connection when the wait ended.

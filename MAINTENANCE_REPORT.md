@@ -1,5 +1,13 @@
 # Maintenance Report
 
+## 2026-11-29: an ask the hub finishes without speaking (0.11.3)
+
+Ported from thalovant-python-sdk#119 (Python 0.14.1, candidate digest `e1c20e173380`): `ThalovantNoReplyException` from `ask()` and `query()`, kept link in `HubSession` (see CHANGELOG.md). The shared `no-reply-vectors.json` is vendored; `NoReplyVectorsTest` runs all six cases and pins that a silent turn keeps its conversation state.
+
+Verification on Linux: `./gradlew build` with `-PtestJavaVersion=17` and `test` with 21 (455 tests, 0 failed), `publishToMavenLocal`, the Node interop script, the publication-status tests, and `check-sdk-parity.py --consumer thalovant-kotlin-sdk` against Python main and the branch. On a heavily loaded machine, earlier runs had one browser-login test fail at a time. Not verified against a live hub.
+
+Transparency Report: AI model Claude Sonnet 5.5; actions: ported the change, wrote its tests, updated the parity file and docs; oversight: none yet, review pending.
+
 ## 2026-11-15: `NativeSignIn.Begun` printed its PKCE verifier (0.11.2)
 
 Resolved `com.thalovant:thalovant-sdk:0.11.1` from Maven Central into a consumer project and printed every secret-bearing result: `BootstrapIdentityResult`, `ThalovantIdentity`, `MqttBrokerCredentials`, `ThalovantControlPlane`, `DeviceAuthorization` and `asJson()` were clean (plain classes with hand-written `toString`); `NativeSignIn.Begun` (`NativeSignIn.kt`) is a `data class` and printed `verifier`. Fix: an explicit `toString()` on `Begun`. `contracts/sdk-parity.json` has the new `NativeSignIn.kt` hash (browser-login capability); the parity check passes. Version is bumped by the release workflow.
