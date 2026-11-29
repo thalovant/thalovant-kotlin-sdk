@@ -6,9 +6,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -24,6 +26,10 @@ private class ScriptedHub : HiveMindRuntimeTransport {
     private val bus = CopyOnWriteArrayList<(ThalovantEvent) -> Unit>()
     private val frames = CopyOnWriteArrayList<(JsonObject) -> Unit>()
     @Volatile var events: List<Pair<String, JsonObject>> = emptyList()
+    /** What the hub says the conversation now is, added to each bus event's session. */
+    @Volatile var session: JsonObject = EMPTY_JSON_OBJECT
+    /** The context of every utterance the client sent. */
+    val sent = CopyOnWriteArrayList<JsonObject>()
 
     override suspend fun connect(timeoutMs: Long) { connected = true }
     override suspend fun disconnect() { disconnects++; connected = false }
@@ -34,7 +40,9 @@ private class ScriptedHub : HiveMindRuntimeTransport {
         frames.add(listener); return ThalovantSubscription { frames.remove(listener) }
     }
     override suspend fun emitBus(eventType: String, data: JsonObject, context: JsonObject) {
-        for ((type, payload) in events) bus.forEach { it(ThalovantEvent(type, payload, context)) }
+        sent.add(context)
+        val answered = JsonObject(context + ("session" to JsonObject(context["session"]!!.jsonObject + session)))
+        for ((type, payload) in events) bus.forEach { it(ThalovantEvent(type, payload, answered)) }
     }
     override suspend fun sendHiveFrame(message: JsonObject) {
         val id = message["metadata"]!!.jsonObject["query_id"]!!.jsonPrimitive.content
@@ -164,6 +172,39 @@ class NoReplyVectorsTest {
             assertEquals(ThalovantTimeoutException::class, error::class)
             assertFalse(session.held)
             assertEquals(1, hub.disconnects)
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
+    fun `a silent turn's conversation state travels with the next ask`() = runBlocking {
+        // The session keeps the link on no reply, so what the handled turn said
+        // the conversation is has to be on file before the exception is thrown.
+        val hub = ScriptedHub()
+        val session = HubSession(connect = { client(hub).also { it.connect() } }, warm = false)
+        val handlers = ThalovantJson.parseToJsonElement("""[{"skill_id":"timer"}]""")
+        suspend fun silentTurn() {
+            assertFailsWith<ThalovantNoReplyException> {
+                session.ask("stop", timeoutMs = ANSWERED_MS, sessionId = "kitchen")
+            }
+        }
+        fun lastSent() = hub.sent.last()["session"]!!.jsonObject["converse_handlers"]
+        try {
+            hub.events = listOf(event(ThalovantEvents.UTTERANCE_HANDLED))
+            hub.session = buildJsonObject { put("converse_handlers", handlers) }
+            silentTurn()
+            assertNull(lastSent())
+
+            // The next turn carries it, and this one ends with nothing active.
+            hub.session = buildJsonObject { put("converse_handlers", JsonArray(emptyList())) }
+            silentTurn()
+            assertEquals(handlers, lastSent())
+
+            // Cleared is state too: the old handlers must not come back.
+            hub.session = EMPTY_JSON_OBJECT
+            silentTurn()
+            assertNull(lastSent())
         } finally {
             session.close()
         }

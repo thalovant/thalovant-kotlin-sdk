@@ -255,11 +255,11 @@
       "reason": "failureError() and refusalBelongsToAsk() in Errors.kt, used by ask() in Client.kt, which counts asks, queries and fire-and-forget utterances inside the shared grace window -- recorded once connected and immediately before the publish, and kept when the publish throws. Run against the shared refusal vectors; TransportTest drives denials over the real transport and RuntimeTest covers an ask beside a query and beside a fire-and-forget send. 0.10.0: Errors.kt makes ThalovantApiException.errorCode settable internally for browser-login; failureError and refusalBelongsToAsk are unchanged; re-run against the refusal vectors, results unchanged. 0.11.3: ask() in Client.kt and query() in Runtime.kt throw ThalovantNoReplyException (Errors.kt), a ThalovantTimeoutException, only when the hub finished the request with nothing said; a deadline stays the plain timeout; HubSession in Session.kt keeps its link on it. Every case of no-reply-vectors.json is run by NoReplyVectorsTest, bus and query, and the refusal vectors were re-run unchanged.",
       "status": "required",
       "tests": {
-        "src/test/kotlin/com/thalovant/sdk/NoReplyVectorsTest.kt": "2965a520761a07ed293746c801f3ea94e14f7c74e7702a6afe79ec4b43f46477",
+        "src/test/kotlin/com/thalovant/sdk/NoReplyVectorsTest.kt": "00f34c6d03b2a0b6510aea10da57558cb267b65d13022277da88edc9d160f4cc",
         "src/test/kotlin/com/thalovant/sdk/RefusalVectorsTest.kt": "29cfa1696ca39a9ea468815b002645807f601312281f8b0aeafa2f6b3748e6e8",
         "src/test/kotlin/com/thalovant/sdk/RuntimeTest.kt": "9a4e74cb1ca2725fe819f52fca22cd383e0e7f905a3c27ef7bb396cfb59bdebe",
         "src/test/kotlin/com/thalovant/sdk/TransportTest.kt": "dc94236fff358a667c3bf7fb52f9be61692013214362e5a0ef5e74779c8897e1",
-        "src/test/resources/thalovant/no-reply-vectors.json": "d6e62f5e84b523caf10e74003e82d9e99e284ddee047ebe06cd11de6852c0934",
+        "src/test/resources/thalovant/no-reply-vectors.json": "53f9c5e7cf23799acc13abe301175b9dfb8930de864f05827e2c3ff4dd2bb68d",
         "src/test/resources/thalovant/refusal-vectors.json": "6b0f4128f1cc9fd8a54944410ce93c6515bac6cde9257284e313a4fea825bfcb"
       },
       "vectors": {
@@ -333,7 +333,7 @@
     "8687c8429e2827ce098a22bfcdeee6545b8bfdf4a18d2ff4c1371eeb477b487c",
     "45c675d3175249f07bc73589f88f049c8dbec34f0064515c8b176d5ef03c89fd",
     "5a17762611ba15c973d9561fafae4136ee77dbde90be8997a190074164965975",
-    "e757f99ad11ec192bb699dbdd0a59cf882b9f5446fefb41341410481038063dd"
+    "e1c20e173380b840e8f581b8d0e0abe001587e657086021020889de30d8edb5f"
   ],
   "schema_version": 1
 }

@@ -71,10 +71,11 @@ credentials. The default `result.asJson()` redacts all of them and is safe to
 log. `result.asJson(includeSecrets = true)` returns the real secrets, so never
 log or persist it.
 
-A hub can finish a request and say nothing, as for "stop" or a command that
-only acts. `ask()` and `query()` then throw `ThalovantNoReplyException`, a
-subtype of `ThalovantTimeoutException`, and a `HubSession` keeps its link. A
-plain `ThalovantTimeoutException` means the hub never said it finished.
+A hub can finish a request with no speech and no intent failure, as for "stop"
+or a command that only acts. `ask()` and `query()` then throw
+`ThalovantNoReplyException`, a subtype of `ThalovantTimeoutException`, and a
+`HubSession` keeps its link. A plain `ThalovantTimeoutException` means the hub
+never said it finished.
 
 ## Sign in
 

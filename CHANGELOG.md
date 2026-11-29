@@ -7,6 +7,7 @@ Ports thalovant-python-sdk#119 (Python 0.14.1).
 - `ThalovantNoReplyException`, a subtype of `ThalovantTimeoutException` (now `open`) and so a `ThalovantTimeout`: the hub finished the request (`ovos.utterance.handled` for `ask()`, `hive.query.complete` for `query()`) and spoke nothing, with no intent failure. A "stop", or a command that only acts, ends this way. Existing `catch (e: ThalovantTimeoutException)` blocks still match it. The messages are unchanged.
 - A deadline that passes without the hub saying it finished stays a plain `ThalovantTimeoutException`.
 - `HubSession` keeps its link on `ThalovantNoReplyException`, as it does on a refusal. It used to close the connection, as for any timeout.
+- The conversation state a silent turn returns is on file before the exception is thrown, so the next ask carries it (already so; now pinned by a test).
 - Evidence: `NoReplyVectorsTest` runs every case of the shared `no-reply-vectors.json` (bus and query).
 
 ## 0.11.2

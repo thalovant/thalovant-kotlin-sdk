@@ -32,7 +32,7 @@ A single `error=access_denied` is a denial: it throws `ThalovantDeviceLoginDenie
 
 ## Why does "stop" end in `ThalovantNoReplyException`?
 
-The hub marked the request handled and sent no speech, which is how a "stop" or a command that only acts ends. From 0.11.3, `ask()` and `query()` say so with `ThalovantNoReplyException`. It is a subtype of `ThalovantTimeoutException`, so catch it first if you want to treat it differently. A `HubSession` keeps its connection on it. A plain `ThalovantTimeoutException` means the deadline passed without the hub saying it finished.
+The hub marked the request handled with no speech and no intent failure, which is how a "stop" or a command that only acts ends. From 0.11.3, `ask()` and `query()` say so with `ThalovantNoReplyException`. It is a subtype of `ThalovantTimeoutException`, so catch it first if you want to treat it differently. A `HubSession` keeps its connection on it. A plain `ThalovantTimeoutException` means the deadline passed without the hub saying it finished.
 
 ## Does printing `NativeSignIn.Begun` leak the PKCE verifier?
 
