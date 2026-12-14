@@ -1,5 +1,9 @@
 # Audit
 
+## 2026-12-14: fixed in 0.11.4, credentials in odd URL spellings
+
+`redactEndpointCredentials` (`Protocols.kt`) parsed with `java.net.URI` and returned a value it could not parse unchanged, so `user:pw@` stayed in a scheme-less `//user:pw@host`, a URL with a non-numeric port or leading whitespace; `ThalovantIdentity.asJson()` did not redact `default_master` at all. Both now cut the raw authority up to its last `@` (`Parity0142Test`). Native sign-in ignored the port when matching the endpoint's host (`NativeSignIn.sameTarget`); it now compares the effective port.
+
 ## 2026-11-15: fixed in 0.11.2, `NativeSignIn.Begun.toString()` printed the verifier
 
 `Begun` (`NativeSignIn.kt`) is a `data class`; the generated `toString()` printed `verifier` and `state`. Now redacted; `SecretToStringTest` pins it. Open: serializer reflection (Jackson, Gson) over getters is not guarded; the SDK's own `asJson()` forms redact.

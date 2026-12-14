@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.4
+
+Ports thalovant-python-sdk 0.14.2 (reference digest `1c4d9d53a07d`, `docs/0.14.2-porting.md`).
+
+- `ThalovantApiException.detail` falls back to the problem's `message` when it has no `detail`.
+- `ThalovantApiException.fields`: the field names of a validation error, in order. An empty top-level list wins over nested ones.
+- Native sign-in compares the port too (80 for http, 443 for https when none is written), so an endpoint on another port of the same host is refused.
+- `ThalovantIdentity.asJson()` redacts `default_master`. Every URL string loses its `user:password@` by its raw authority, so a value that does not parse, a scheme-less `//user:pw@host`, leading whitespace, one slash or backslashes after the scheme are cut too; the host and the rest stay as written, and a trailing `/` is no longer dropped.
+- Not applicable here: intercom error bodies (no intercom client). Already so: an unreachable API is OkHttp's `IOException`, never wrapped with a cause of ours.
+- Evidence: `Parity0142Test`, and `ApiErrorVectorsTest` over the re-vendored `api-error-vectors.json` (23 cases), which now records `fields`.
+
 ## 0.11.3
 
 Ports thalovant-python-sdk#119 (Python 0.14.1).

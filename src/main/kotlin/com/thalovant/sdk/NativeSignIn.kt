@@ -373,7 +373,20 @@ public object NativeSignIn {
         val want = runCatching { URI(expected) }.getOrNull() ?: return false
         return got.scheme.equals(want.scheme, ignoreCase = true) &&
             got.host.equals(want.host, ignoreCase = true) &&
+            effectivePort(got) == effectivePort(want) &&
             got.path.orEmpty().trimEnd('/') == want.path.orEmpty().trimEnd('/')
+    }
+
+    /**
+     * The port a callback reaches: the one written, else the scheme's default
+     * (80 for http, 443 for https), else none. A callback on another port is
+     * another listener, maybe another program's (thalovant-python-sdk 0.14.2).
+     */
+    private fun effectivePort(uri: URI): Int = when {
+        uri.port != -1 -> uri.port
+        uri.scheme.equals("http", ignoreCase = true) -> 80
+        uri.scheme.equals("https", ignoreCase = true) -> 443
+        else -> -1
     }
 
     /**

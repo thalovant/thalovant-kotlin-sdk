@@ -224,23 +224,33 @@ internal fun endpointBase(master: String, defaultPort: Int, defaultPath: String)
     return "$scheme://$userInfoPart${uri.host}$portPart$pathPart"
 }
 
+/**
+ * The authority of a URL: after `scheme:` and one or more slashes or backslashes, or after
+ * `//` with no scheme, with any leading whitespace (lenient parsers read all of these).
+ */
+private val URL_AUTHORITY = Regex("""^([ \t\r\n]*(?:[A-Za-z][A-Za-z0-9+.\-]*:[/\\]+|//))([^/\\?#]*)""")
+
+/**
+ * [endpoint] without the `user:password@` of its authority, and nothing else.
+ *
+ * Only the userinfo (up to the authority's last `@`) is cut, so the host is kept as written:
+ * a port that is no number, an empty host or a broken IPv6 literal does not make the value
+ * unparseable and so unredacted, and nothing gains or loses a trailing slash. A copy without
+ * tabs and newlines is read too, as the WHATWG URL parser drops them. A value with no userinfo,
+ * or that is no URL, is returned exactly as given. As thalovant-python-sdk 0.14.2's
+ * `_redact_credentials` (and the Node, Go and .NET SDKs) cut it.
+ */
 internal fun redactEndpointCredentials(endpoint: String): String {
-    return try {
-        val uri = URI(endpoint)
-        if (uri.userInfo == null) {
-            endpoint
-        } else {
-            URI(
-                uri.scheme,
-                null,
-                uri.host,
-                uri.port,
-                uri.path,
-                uri.query,
-                uri.fragment,
-            ).toString().trimEnd('/')
-        }
-    } catch (_: Exception) {
-        endpoint
-    }
+    cutUserinfo(endpoint)?.let { return it }
+    val squeezed = endpoint.replace("\t", "").replace("\n", "").replace("\r", "")
+    if (squeezed != endpoint) cutUserinfo(squeezed)?.let { return it }
+    return endpoint
+}
+
+private fun cutUserinfo(value: String): String? {
+    val match = URL_AUTHORITY.find(value) ?: return null
+    val authority = match.groupValues[2]
+    val at = authority.lastIndexOf('@')
+    if (at < 0) return null
+    return match.groupValues[1] + authority.substring(at + 1) + value.substring(match.range.last + 1)
 }

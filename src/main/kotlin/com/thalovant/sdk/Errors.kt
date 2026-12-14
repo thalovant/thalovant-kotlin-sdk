@@ -420,10 +420,20 @@ public open class ThalovantApiException(
      *
      * [problem]'s `detail` when it is a string with a non-whitespace character;
      * else, when `detail` is itself an object, that object's `detail` under the
-     * same rule. Never trimmed, collapsed or shortened: a refusal that lists
-     * every image a caller may pin instead runs past any display limit.
+     * same rule; else the body's `message`, then that object's `message` (the
+     * intercom refusals carry their sentence there). Never trimmed, collapsed or
+     * shortened: a refusal that lists every image a caller may pin instead runs
+     * past any display limit.
      */
-    public val detail: String? = problemMember(problem, "detail")
+    public val detail: String? = problemMember(problem, "detail") ?: problemMember(problem, "message")
+
+    /**
+     * The names a refusal's `fields` lists: the string entries of the body's
+     * `fields` when it is a list -- even one that names nothing -- else those of
+     * the `fields` list inside an object `detail`; else empty. Only names, never
+     * a value the request sent. As thalovant-python-sdk 0.14.2 reads them.
+     */
+    public val fields: List<String> = problemFieldNames(problem)
 
     /**
      * How long the API asked to wait before trying again, in seconds, when it
@@ -498,6 +508,16 @@ internal fun problemOf(body: String?): JsonObject? {
     } catch (_: Exception) {
         null
     }
+}
+
+/** The string entries of the first `fields` list, at [problem]'s top or inside an object `detail`. */
+internal fun problemFieldNames(problem: JsonObject?): List<String> {
+    if (problem == null) return emptyList()
+    for (source in listOfNotNull(problem, problem["detail"] as? JsonObject)) {
+        val value = source["fields"] as? JsonArray ?: continue
+        return value.mapNotNull { (it as? JsonPrimitive)?.takeIf { entry -> entry.isString }?.content }
+    }
+    return emptyList()
 }
 
 /**

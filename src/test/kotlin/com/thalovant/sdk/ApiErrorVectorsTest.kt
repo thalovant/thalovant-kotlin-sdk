@@ -1,6 +1,7 @@
 package com.thalovant.sdk
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -77,6 +78,7 @@ class ApiErrorVectorsTest {
                 put("status", error.statusCode)
                 put("code", error.errorCode)
                 put("detail", error.detail)
+                put("fields", JsonArray(error.fields.map { JsonPrimitive(it) }))
                 put("problem", error.problem ?: JsonNull)
             }
             // Recorded before the assert: the record is what this SDK produced,
