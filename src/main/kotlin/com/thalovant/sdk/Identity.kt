@@ -126,7 +126,7 @@ public class ThalovantIdentity(input: JsonObject) {
 
     public fun asJson(includeSecrets: Boolean = false): JsonObject = buildJsonObject {
         put("site_id", siteId)
-        put("default_master", defaultMaster)
+        put("default_master", if (includeSecrets) defaultMaster else redactEndpointCredentials(defaultMaster))
         put("default_port", defaultPort)
         put("default_path", defaultPath)
         val endpoints = dataPlaneEndpoints.asJson(redactCredentials = !includeSecrets)

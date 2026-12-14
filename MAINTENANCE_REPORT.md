@@ -1,5 +1,13 @@
 # Maintenance Report
 
+## 2026-12-14: Python 0.14.2 parity round (0.11.4)
+
+Ported the six items of thalovant-python-sdk `docs/0.14.2-porting.md` (main `4c1bf61`, digest `1c4d9d53a07d`): detail from `message` and `fields` (`Errors.kt`), the port in `sameTarget` (`NativeSignIn.kt`), `default_master` redaction (`Identity.kt`) and the raw-authority cut in `redactEndpointCredentials` (`Protocols.kt`). Intercom is not applicable; the unreachable-API item already held. `api-error-vectors.json` is re-vendored byte for byte. `contracts/sdk-parity.json` acknowledges the digest with recomputed hashes, and `contracts/conformance-results.json` was re-recorded with `THALOVANT_CONFORMANCE_OUT`.
+
+Verification on Linux (Fedora, JDK 17): `./gradlew test` passes, new `Parity0142Test`; `check-sdk-parity.py --consumer thalovant-kotlin-sdk` against python main prints verified. Not verified against a live API.
+
+Transparency Report: AI model Claude Opus 5.5; actions: ported the changes, wrote the tests, updated the parity and conformance files and docs; oversight: PR review and CI.
+
 ## 2026-11-29: an ask the hub finishes without speaking (0.11.3)
 
 Ported from thalovant-python-sdk#119 (Python 0.14.1, candidate digest `e1c20e173380`): `ThalovantNoReplyException` from `ask()` and `query()`, kept link in `HubSession` (see CHANGELOG.md). The shared `no-reply-vectors.json` is vendored; `NoReplyVectorsTest` runs all six cases and pins that a silent turn keeps its conversation state.
