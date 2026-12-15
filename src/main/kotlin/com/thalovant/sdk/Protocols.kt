@@ -225,32 +225,60 @@ internal fun endpointBase(master: String, defaultPort: Int, defaultPath: String)
 }
 
 /**
- * The authority of a URL: after `scheme:` and one or more slashes or backslashes, or after
- * `//` with no scheme, with any leading whitespace (lenient parsers read all of these).
+ * What precedes a URL's authority: after any leading whitespace, `scheme:` and one or more
+ * slashes or backslashes, or `//` with no scheme.
  */
-private val URL_AUTHORITY = Regex("""^([ \t\r\n]*(?:[A-Za-z][A-Za-z0-9+.\-]*:[/\\]+|//))([^/\\?#]*)""")
+private val URL_PREFIX = Regex("""^[ \t\r\n]*(?:([A-Za-z][A-Za-z0-9+.\-]*):[/\\]+|//)""")
+
+/** Schemes whose authority a backslash ends, as the URL standard has it. */
+private val SPECIAL_SCHEMES = setOf("http", "https", "ws", "wss", "ftp", "file")
 
 /**
  * [endpoint] without the `user:password@` of its authority, and nothing else.
  *
  * Only the userinfo (up to the authority's last `@`) is cut, so the host is kept as written:
  * a port that is no number, an empty host or a broken IPv6 literal does not make the value
- * unparseable and so unredacted, and nothing gains or loses a trailing slash. A copy without
- * tabs and newlines is read too, as the WHATWG URL parser drops them. A value with no userinfo,
- * or that is no URL, is returned exactly as given. As thalovant-python-sdk 0.14.2's
- * `_redact_credentials` (and the Node, Go and .NET SDKs) cut it.
+ * unparseable and so unredacted, and nothing gains or loses a trailing slash. A backslash
+ * ends the authority only for a special scheme (or none written); for any other
+ * (`mqtt://user:pw\@host`) it is part of the userinfo. A copy without tabs and newlines is
+ * read too, as the WHATWG URL parser drops them; it only locates the credentials, and the cut
+ * is made in the original text, so the rest stays as written. A value with no userinfo, or
+ * that is no URL, is returned exactly as given. As thalovant-python-sdk 0.14.2's
+ * `_redact_credentials` (and the Node, Go, .NET and Swift SDKs) cut it.
  */
 internal fun redactEndpointCredentials(endpoint: String): String {
-    cutUserinfo(endpoint)?.let { return it }
-    val squeezed = endpoint.replace("\t", "").replace("\n", "").replace("\r", "")
-    if (squeezed != endpoint) cutUserinfo(squeezed)?.let { return it }
+    userinfoSpan(endpoint)?.let { return endpoint.removeRange(it) }
+    if (endpoint.any { it == '\t' || it == '\n' || it == '\r' }) {
+        val squeezed = StringBuilder(endpoint.length)
+        val origin = ArrayList<Int>(endpoint.length + 1)
+        for ((at, c) in endpoint.withIndex()) {
+            if (c == '\t' || c == '\n' || c == '\r') continue
+            squeezed.append(c)
+            origin.add(at)
+        }
+        origin.add(endpoint.length)
+        userinfoSpan(squeezed.toString())?.let { return endpoint.removeRange(origin[it.first]..<origin[it.last + 1]) }
+    }
     return endpoint
 }
 
-private fun cutUserinfo(value: String): String? {
-    val match = URL_AUTHORITY.find(value) ?: return null
-    val authority = match.groupValues[2]
-    val at = authority.lastIndexOf('@')
+/**
+ * The range of the `user:password@` of [value]'s authority, from the authority's start to its
+ * last `@`. `/`, `?` and `#` end the authority for every scheme, a backslash only for a
+ * special one.
+ */
+private fun userinfoSpan(value: String): IntRange? {
+    val prefix = URL_PREFIX.find(value) ?: return null
+    val scheme = prefix.groups[1]?.value
+    val special = scheme == null || scheme.lowercase() in SPECIAL_SCHEMES
+    val start = prefix.range.last + 1
+    var end = start
+    while (end < value.length) {
+        val c = value[end]
+        if (c == '/' || c == '?' || c == '#' || (special && c == '\\')) break
+        end++
+    }
+    val at = value.substring(start, end).lastIndexOf('@')
     if (at < 0) return null
-    return match.groupValues[1] + authority.substring(at + 1) + value.substring(match.range.last + 1)
+    return start..(start + at)
 }

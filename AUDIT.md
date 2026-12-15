@@ -1,5 +1,9 @@
 # Audit
 
+## 2026-12-14: fixed in 0.11.5, a password left in `mqtt://user:pw\@host`, and a rewritten path
+
+`URL_AUTHORITY` (`Protocols.kt`) stopped every authority at a backslash, so for a non-special scheme the userinfo `user:pw\` was not seen and the password stayed, and its tab/newline retry returned the squeezed copy, which removed a newline from the path. `userinfoSpan` is scheme-aware and the cut is made in the original text (`Parity0142Test`).
+
 ## 2026-12-14: fixed in 0.11.4, credentials in odd URL spellings
 
 `redactEndpointCredentials` (`Protocols.kt`) parsed with `java.net.URI` and returned a value it could not parse unchanged, so `user:pw@` stayed in a scheme-less `//user:pw@host`, a URL with a non-numeric port or leading whitespace; `ThalovantIdentity.asJson()` did not redact `default_master` at all. Both now cut the raw authority up to its last `@` (`Parity0142Test`). Native sign-in ignored the port when matching the endpoint's host (`NativeSignIn.sameTarget`); it now compares the effective port.

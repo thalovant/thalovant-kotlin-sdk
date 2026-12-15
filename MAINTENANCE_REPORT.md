@@ -1,5 +1,13 @@
 # Maintenance Report
 
+## 2026-12-14: redaction by scheme, from the original text (0.11.5)
+
+CodeRabbit on thalovant-rust-sdk #108 found two gaps in the shared redaction approach; this SDK had both. `redactEndpointCredentials` (`Protocols.kt`) now finds the userinfo with `userinfoSpan` (a scheme-aware authority: a backslash is a boundary only for special schemes) and, for the retry without tabs and newlines, cuts from the original text. New cases in `Parity0142Test`. `contracts/sdk-parity.json` carries the new hashes.
+
+Verification on Linux (Fedora, JDK 17): `./gradlew test` passes; `check-sdk-parity.py --consumer thalovant-kotlin-sdk` verifies.
+
+Transparency Report: AI model Claude Sonnet 5.5; actions: wrote the change and its tests, updated the parity file and docs; oversight: PR review and CI.
+
 ## 2026-12-14: Python 0.14.2 parity round (0.11.4)
 
 Ported the six items of thalovant-python-sdk `docs/0.14.2-porting.md` (main `4c1bf61`, digest `1c4d9d53a07d`): detail from `message` and `fields` (`Errors.kt`), the port in `sameTarget` (`NativeSignIn.kt`), `default_master` redaction (`Identity.kt`) and the raw-authority cut in `redactEndpointCredentials` (`Protocols.kt`). Intercom is not applicable; the unreachable-API item already held. `api-error-vectors.json` is re-vendored byte for byte. `contracts/sdk-parity.json` acknowledges the digest with recomputed hashes, and `contracts/conformance-results.json` was re-recorded with `THALOVANT_CONFORMANCE_OUT`.
