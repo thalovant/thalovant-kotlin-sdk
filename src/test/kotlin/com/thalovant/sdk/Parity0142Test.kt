@@ -72,6 +72,11 @@ class Parity0142Test {
             "https://zoe:pw@host.example\\path@x" to "https://host.example\\path@x",
             "mqtt://zoe:pw\\@host.example/x" to "mqtt://host.example/x",
             "mqtts://zoe:pw\\@host.example" to "mqtts://host.example",
+            // A special scheme needs no slash; any other scheme still needs one.
+            "https:zoe:pw@host.example" to "https:host.example",
+            "WSS:zoe:pw@host.example:8443/x?q=1" to "WSS:host.example:8443/x?q=1",
+            "mqtt:zoe@example.com" to "mqtt:zoe@example.com",
+            "https:host.example/a@b" to "https:host.example/a@b",
             "" to "",
         )
         for ((given, expected) in cases) assertEquals(expected, redactEndpointCredentials(given), given)
@@ -83,6 +88,7 @@ class Parity0142Test {
             " https://zoe:sentinel-pw@host.example/x",
             "\thttps://zoe:sentinel-pw@host.example/x",
             "https:/zoe:sentinel-pw@host.example/x",
+            "https:zoe:sentinel-pw@host.example/x",
             "https:\\\\zoe:sentinel-pw@host.example/x",
             "HTTPS://zoe:sentinel-pw@host.example/x",
             "ht\ttps://zoe:sentinel-pw@host.example/x",

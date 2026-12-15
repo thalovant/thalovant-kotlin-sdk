@@ -1,5 +1,13 @@
 # Maintenance Report
 
+## 2026-12-15: `https:user:pw@host` kept its password in redacted output
+
+Changed: `URL_PREFIX` in `Protocols.kt`, `Parity0142Test.kt`, `contracts/sdk-parity.json` (evidence digests and the Python reference `1e106dbdbdbb`), `CHANGELOG.md`, `AUDIT.md`. A special scheme needs no slash for URL readers, so the password stayed; it is now removed. A non-special scheme still needs a slash.
+
+Verification: the new test cases pass with the rest of the suite; `check-sdk-parity.py --consumer thalovant-kotlin-sdk` verifies against the Python branch of #128.
+
+Transparency Report: AI model Claude Sonnet 5.5 (Claude Code). Actions: ported the Python pattern change, wrote the tests, refreshed the parity record and notes. Oversight: PR review and CI; not merged by the agent before checks pass.
+
 
 ## 2026-12-15 - Records Python reference 2638e2de626f
 
