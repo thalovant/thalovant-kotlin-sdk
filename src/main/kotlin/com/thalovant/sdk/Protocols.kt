@@ -228,7 +228,7 @@ internal fun endpointBase(master: String, defaultPort: Int, defaultPath: String)
  * What precedes a URL's authority: after any leading whitespace, `scheme:` and one or more
  * slashes or backslashes, or `//` with no scheme.
  */
-private val URL_PREFIX = Regex("""^[ \t\r\n]*(?:([A-Za-z][A-Za-z0-9+.\-]*):[/\\]+|//)""")
+private val URL_PREFIX = Regex("""^[ \t\r\n]*(?:([A-Za-z][A-Za-z0-9+.\-]*):[/\\]*|//)""")
 
 /** Schemes whose authority a backslash ends, as the URL standard has it. */
 private val SPECIAL_SCHEMES = setOf("http", "https", "ws", "wss", "ftp", "file")
@@ -271,6 +271,9 @@ private fun userinfoSpan(value: String): IntRange? {
     val prefix = URL_PREFIX.find(value) ?: return null
     val scheme = prefix.groups[1]?.value
     val special = scheme == null || scheme.lowercase() in SPECIAL_SCHEMES
+    // A special scheme needs no slash (`https:user:pw@host` is `https://user:pw@host` to a URL reader);
+    // any other scheme needs at least one slash or backslash.
+    if (!special && prefix.value.endsWith(":")) return null
     val start = prefix.range.last + 1
     var end = start
     while (end < value.length) {
