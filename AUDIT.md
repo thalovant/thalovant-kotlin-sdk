@@ -1,6 +1,14 @@
 # Audit
 
 
+## 2026-12-15: known gap, a leading control character hides a URL from the redaction
+
+A value that starts with U+0000 or another C0 control character other than tab, newline and carriage return keeps its credentials (`\0https:user:pw@host`), as does the slashed form; the URL standard strips them before parsing. Raised by CodeRabbit on #69; it predates the slashless change and is not changed here.
+
+## 2026-12-15: known trade-off, slashless special-scheme text loses what precedes `@`
+
+Redaction runs on every string a hub or client map holds, so plain text that starts like a slashless special-scheme URL, such as `https:meet me @ 5pm` or `file:notes@2026.txt`, is shortened (`https: 5pm`, `file:2026.txt`). A URL reader treats those values as userinfo plus host, so they are cut on purpose: leaking a password costs more than a mangled note. Raised by CodeRabbit on the Go and Rust pull requests; not changed.
+
 ## 2026-12-15: fixed, userinfo kept in `https:user:pw@host`
 
 Found by CodeRabbit in the previous pull request. The URL prefix required a slash or backslash after the scheme, so for a special scheme (`http`, `https`, `ws`, `wss`, `ftp`, `file`) `https:user:pw@host` kept its password in the redacted output and the identity's printed form. `URL_PREFIX` in `Protocols.kt` now accepts no slash after a special scheme (case-insensitive) and still requires one for any other scheme, so `mqtt:zoé@example.com` is untouched. Tests: `Parity0142Test.kt`. Same fix as the Python reference thalovant-python-sdk #128.
