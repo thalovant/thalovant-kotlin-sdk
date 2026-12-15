@@ -1,5 +1,13 @@
 # Maintenance Report
 
+## 2026-12-15: records Python reference 1d789d9a59ea
+
+Changed: `contracts/sdk-parity.json` only. Python now also reads `defaultPort` (thalovant-python-sdk #129); this SDK already defaults to 5679 and reads every spelling, so its behavior is unchanged.
+
+Verification: `check-sdk-parity.py --release` over all eight consumers.
+
+Transparency Report: AI model Claude Sonnet 5.5 (Claude Code). Actions: read the port default and aliases in this SDK, appended the digest. Oversight: decision confirmed by the owner; PR review and CI.
+
 ## 2026-12-15: `https:user:pw@host` kept its password in redacted output
 
 Changed: `URL_PREFIX` in `Protocols.kt`, `Parity0142Test.kt`, `contracts/sdk-parity.json` (evidence digests and the Python reference `1e106dbdbdbb`), `CHANGELOG.md`, `AUDIT.md`. A special scheme needs no slash for URL readers, so the password stayed; it is now removed. A non-special scheme still needs a slash.
