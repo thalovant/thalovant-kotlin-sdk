@@ -3,7 +3,7 @@
 | Fact | Value |
 | :--- | :--- |
 | Package | com.thalovant:thalovant-sdk (Maven) |
-| Version | 0.11.4 (build.gradle.kts, `SDK_VERSION` in Constants.kt) |
+| Version | 0.11.5 (build.gradle.kts, `SDK_VERSION` in Constants.kt) |
 | Public surface | ThalovantClient, ThalovantControlPlane, HubSession (src/main/kotlin/com/thalovant/sdk) |
 | Nothing said | `ThalovantNoReplyException` (a `ThalovantTimeoutException`): the hub finished an `ask()` or `query()` with no speech and no intent failure; `HubSession` keeps its link. A plain `ThalovantTimeoutException`: the hub never said it finished |
 | Sign-in entry points | `ThalovantControlPlane.interactiveLogin(InteractiveLoginOptions)` (chooser), `browserLogin(BrowserLoginOptions)` (PKCE on a `127.0.0.1` loopback redirect, RFC 8252), `loginWithBrowser(DeviceLoginOptions)` (device login, RFC 8628), `login(email, password)` |

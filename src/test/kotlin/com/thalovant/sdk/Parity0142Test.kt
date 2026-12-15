@@ -64,6 +64,14 @@ class Parity0142Test {
             "wss://host.example" to "wss://host.example",
             "wss://host.example/path?next=//x:y@z" to "wss://host.example/path?next=//x:y@z",
             "not a url, zoe@host" to "not a url, zoe@host",
+            // The copy without tabs and newlines only locates the credentials: the path's own newline
+            // and the scheme's tab stay as written.
+            "ht\ttps://zoe:pw@host.example/a\nb" to "ht\ttps://host.example/a\nb",
+            "https://zoe:\tpw@host.example/a\nb" to "https://host.example/a\nb",
+            // A backslash ends the authority of a special scheme only.
+            "https://zoe:pw@host.example\\path@x" to "https://host.example\\path@x",
+            "mqtt://zoe:pw\\@host.example/x" to "mqtt://host.example/x",
+            "mqtts://zoe:pw\\@host.example" to "mqtts://host.example",
             "" to "",
         )
         for ((given, expected) in cases) assertEquals(expected, redactEndpointCredentials(given), given)

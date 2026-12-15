@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.5
+
+- **Redaction reads the authority by scheme.** A backslash ends the authority only for a special scheme (`http`, `https`, `ws`, `wss`, `ftp`, `file`, or none written), so `mqtt://user:pw\@host` is cut (the password stayed) and `https://user:pw@host\path@x` keeps its host. The copy without tabs and newlines only locates the credentials, and the cut is made in the original text, so a newline in the path and a tab in the scheme stay as written. Found by CodeRabbit on thalovant-rust-sdk #108.
+
 ## 0.11.4
 
 Ports thalovant-python-sdk 0.14.2 (reference digest `1c4d9d53a07d`, `docs/0.14.2-porting.md`).
