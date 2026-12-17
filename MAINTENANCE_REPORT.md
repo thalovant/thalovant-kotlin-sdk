@@ -1,6 +1,6 @@
 # Maintenance Report
 
-## 2026-12-17: records Python reference f6b116c53a12
+## 2026-12-17: records Python reference 3518b4993cd9
 
 Changed: `contracts/sdk-parity.json` only. In the Python SDK a connection attempt no longer holds the session's lock, so a redial that hangs blocks neither later questions nor `close()` (thalovant-python-sdk #131). Read, not reproduced: `warm`, `connect` and `run` hold `busy` across `ensure`, and `call` and `close` take `busy.withLock` with no bound (`Session.kt`). No code change in this entry; it is listed for a follow-up.
 
