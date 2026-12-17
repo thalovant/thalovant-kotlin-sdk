@@ -1,5 +1,8 @@
 # FAQ: thalovant-kotlin-sdk
 
+**What happens to a question when the connection drops?**
+If the link was up and drops, `ThalovantClient.ask()` (`Client.kt`, `Question.kt`) waits up to 6 seconds (less if the caller's timeout is shorter) for it to come back and sends the question then. If the link goes after any part of the question was written, the call fails and the question is not sent again: it may already have run. Ask again only if running it twice is harmless.
+
 **Can I manage chat apps (Telegram, Discord, Matrix, Mattermost, Twitch bridges) with this SDK?**
 No. Chat apps are managed from the console, the Python, Node, Go and Rust SDKs, or the MCP server. `contracts/sdk-parity.json` records the `chat-apps` capability as not applicable here.
 

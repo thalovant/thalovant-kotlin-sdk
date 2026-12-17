@@ -36,7 +36,25 @@ import okio.ByteString
  * admitted; [upgradeStatus] answers the upgrade itself with an HTTP status.
  */
 internal class FakeHub : AutoCloseable {
-    private val server = MockWebServer()
+    private var server = MockWebServer()
+
+    /** Called with every question a client's session delivers, on the hub's thread. */
+    @Volatile
+    var onQuestion: ((Session, JsonObject) -> Unit)? = null
+
+    /** Stops listening and cuts every open socket, as a hub restart does; [comeBack] undoes it. */
+    fun goAway() {
+        for (session in sessions) runCatching { session.socket.cancel() }
+        sessions.clear()
+        runCatching { server.shutdown() }
+    }
+
+    /** Listens again on the same port, with the same key and pins. */
+    fun comeBack() {
+        val port = server.port
+        server = MockWebServer()
+        serve(port)
+    }
     /** The hub's Noise static key; replace it to play a hub that was rebuilt. */
     @Volatile
     var serverKey: ByteArray = ByteArray(32) { (it + 7).toByte() }
@@ -95,7 +113,14 @@ internal class FakeHub : AutoCloseable {
 
         internal fun receive(bytes: ByteArray) {
             val decoded = noise.decrypt(bytes) ?: return
-            received.add(ThalovantJson.parseToJsonElement(decoded.first.toString(Charsets.UTF_8)).jsonObject)
+            val frame = ThalovantJson.parseToJsonElement(decoded.first.toString(Charsets.UTF_8)).jsonObject
+            received.add(frame)
+            val payload = frame["payload"] as? JsonObject
+            if (frame["msg_type"]?.jsonPrimitive?.content == "bus" &&
+                payload?.get("type")?.jsonPrimitive?.content == ThalovantEvents.RECOGNIZER_LOOP_UTTERANCE
+            ) {
+                onQuestion?.invoke(this, payload["context"] as? JsonObject ?: EMPTY_JSON_OBJECT)
+            }
         }
 
         fun sendBus(type: String, data: JsonObject = EMPTY_JSON_OBJECT, context: JsonObject = EMPTY_JSON_OBJECT) {
@@ -128,6 +153,11 @@ internal class FakeHub : AutoCloseable {
     }
 
     init {
+        // A named port, so the listener takes SO_REUSEADDR and can come back.
+        serve(java.net.ServerSocket(0).use { it.localPort })
+    }
+
+    private fun serve(port: Int) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 attempts.incrementAndGet()
@@ -136,7 +166,7 @@ internal class FakeHub : AutoCloseable {
                 return MockResponse().withWebSocketUpgrade(connection(refuse))
             }
         }
-        server.start()
+        server.start(port)
     }
 
     private fun connection(refuse: Boolean) = object : WebSocketListener() {

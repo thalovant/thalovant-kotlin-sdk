@@ -172,6 +172,8 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     private var client: ThalovantClient? = null
     private var retired: ThalovantClient? = null
     private var closed = false
+    /** The session has held a client since a question last waited a whole window for one in vain. */
+    @Volatile private var linkProven = false
     private var warming: Job? = null
     private class Listener(val name: String,val handler: (ThalovantEvent)->Unit,var bound: ThalovantSubscription? = null)
     private val listeners = linkedSetOf<Listener>()
@@ -215,7 +217,7 @@ public class HubSession(connect: suspend () -> ThalovantClient,
             synchronized(lock) {
                 check(!closed) { "Hub session is closed" }
                 for (listener in listeners) listener.bound=fresh.on(listener.name,handler=listener.handler)
-                client=fresh;retryAt=0.0;retryWait=policy.retrySeconds
+                client=fresh;retryAt=0.0;retryWait=policy.retrySeconds;linkProven=true
             }
             linkUp.value = true
             // A link made here is up, whichever call made it: connect(),
@@ -248,10 +250,34 @@ public class HubSession(connect: suspend () -> ThalovantClient,
         } finally { busy.unlock() }
         if(!held)warm()
     }
-    private suspend fun <T> call(block: suspend (ThalovantClient)->T): T = busy.withLock {
+    /**
+     * [ensure] for an ask: when the session has had a link and cannot dial one
+     * now, keep trying for the question's window. The retry ladder counts the
+     * whole wait as the one failure it began with.
+     */
+    private suspend fun ensureForQuestion(deadlineNanos: Long): ThalovantClient {
+        val proven = linkProven
+        try {
+            return ensure()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (!proven || !questionWorthWaitingFor(error)) throw error
+            val (at, step) = synchronized(lock) { retryAt to retryWait }
+            var made: ThalovantClient? = null
+            try {
+                QuestionWait(deadlineNanos).until(error, { synchronized(lock) { closed } }, { linkProven = false }) { made = ensure() }
+            } catch (failed: Exception) {
+                synchronized(lock) { retryAt = at; retryWait = step }
+                throw failed
+            }
+            return made!!
+        }
+    }
+    private suspend fun <T> call(questionDeadlineNanos: Long? = null, block: suspend (ThalovantClient)->T): T = busy.withLock {
         val current=synchronized(lock) { client }
         if(current != null && !alive(current))drop()
-        val connected=ensure()
+        val connected=if(questionDeadlineNanos == null) ensure() else ensureForQuestion(questionDeadlineNanos)
         try { block(connected) }
         // A refusal, or a request handled with nothing to say: either one is
         // the hub answering, so the link stays.
@@ -260,8 +286,14 @@ public class HubSession(connect: suspend () -> ThalovantClient,
         catch(error: Exception) { cleanupAfterFailure(error);throw error }
     }
     public suspend fun ask(text: String,timeoutMs: Long=12000,lang: String="en-us",sessionId: String?=null,
-        requestId: String?=null,context: JsonObject=EMPTY_JSON_OBJECT,replySettleMs: Long?=null,emptyReplyWaitMs: Long?=null): ThalovantReply =
-        call { it.ask(text,timeoutMs,lang,sessionId,requestId,context,replySettleMs,emptyReplyWaitMs) }
+        requestId: String?=null,context: JsonObject=EMPTY_JSON_OBJECT,replySettleMs: Long?=null,emptyReplyWaitMs: Long?=null): ThalovantReply {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000
+        return call(deadline) {
+            // Time spent getting the link back is the question's own time.
+            val left = if (timeoutMs <= 0) timeoutMs else ((deadline - System.nanoTime()) / 1_000_000).coerceIn(1, timeoutMs)
+            it.ask(text,left,lang,sessionId,requestId,context,replySettleMs,emptyReplyWaitMs)
+        }
+    }
     public suspend fun emit(eventType: String,data: JsonObject=EMPTY_JSON_OBJECT,context: JsonObject=EMPTY_JSON_OBJECT): Unit = call { it.emit(eventType,data,context) }
 
     /**

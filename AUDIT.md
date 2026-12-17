@@ -1,6 +1,10 @@
 # Audit
 
 
+## 2026-12-17 - Fixed: a question was lost to a short disconnect; open: one written to a dying link
+
+A question asked while the link was down, or whose link died before its first byte, failed at once (`ThalovantClient.ask()` (`Client.kt`, `Question.kt`); `src/test/kotlin/com/thalovant/sdk/QuestionOverADroppedLinkTest.kt`). Fixed by a bounded wait. Still open by design: a question written to a connection that is already dead but not yet known to be, or cut mid-answer, fails and is not resent, because nothing says whether the hub ran it.
+
 ## 2026-12-15: known gap, a leading control character hides a URL from the redaction
 
 A value that starts with U+0000 or another C0 control character other than tab, newline and carriage return keeps its credentials (`\0https:user:pw@host`), as does the slashed form; the URL standard strips them before parsing. Raised by CodeRabbit on #69; it predates the slashless change and is not changed here.
