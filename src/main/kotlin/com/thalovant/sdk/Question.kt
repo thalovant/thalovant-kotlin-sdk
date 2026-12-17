@@ -17,6 +17,9 @@ internal class ThalovantNotSentException(message: String) : ThalovantConnectionE
 /** How long a question waits for its link, from the first failure. The caller's own timeout shortens it. */
 internal const val QUESTION_WINDOW_MS: Long = 6_000
 
+/** How long before the window ends the last attempt is made, so a link back late in the window is still used. */
+private const val QUESTION_LAST_LOOK_MS: Long = 250
+
 /** The waits between two attempts; the last one repeats. */
 private val QUESTION_PAUSES_MS = longArrayOf(250, 500, 1_000, 1_500, 2_000)
 
@@ -55,12 +58,14 @@ internal class QuestionWait(deadlineNanos: Long) {
     suspend fun until(cause: Exception, stopped: () -> Boolean, onSpent: () -> Unit, attempt: suspend (budgetMs: Long) -> Unit) {
         var last = cause
         while (true) {
-            val resume = System.nanoTime() + QUESTION_PAUSES_MS[minOf(step, QUESTION_PAUSES_MS.lastIndex)] * 1_000_000
-            step++
-            if (resume - sendByNanos >= 0) {
+            val now = System.nanoTime()
+            val latestMs = (sendByNanos - now) / 1_000_000 - QUESTION_LAST_LOOK_MS
+            if (latestMs <= 10) {
                 if (whole) onSpent()
                 throw last
             }
+            val resume = now + minOf(QUESTION_PAUSES_MS[minOf(step, QUESTION_PAUSES_MS.lastIndex)], latestMs) * 1_000_000
+            step++
             while (true) {
                 if (stopped()) throw last
                 val leftMs = (resume - System.nanoTime()) / 1_000_000

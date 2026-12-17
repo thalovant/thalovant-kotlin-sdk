@@ -531,6 +531,11 @@ public class ThalovantClient(
                     if (!questionWorthWaitingFor(cause) || stopped()) throw cause
                     val window = wait ?: QuestionWait(started + timeoutMs * 1_000_000).also { wait = it }
                     window.until(cause, stopped, { linkProven = false }) { budget -> connect(budget) }
+                    if (stopped()) {
+                        // close() ran while the attempt was connecting.
+                        close()
+                        throw cause
+                    }
                 }
                 val connectBudget = remaining()
                 if (connectBudget <= 0) throw ThalovantTimeoutException("Request budget expired before connecting.")

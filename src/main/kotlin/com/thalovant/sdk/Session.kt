@@ -290,7 +290,8 @@ public class HubSession(connect: suspend () -> ThalovantClient,
         val deadline = System.nanoTime() + timeoutMs * 1_000_000
         return call(deadline) {
             // Time spent getting the link back is the question's own time.
-            val left = if (timeoutMs <= 0) timeoutMs else ((deadline - System.nanoTime()) / 1_000_000).coerceIn(1, timeoutMs)
+            val left = if (timeoutMs <= 0) timeoutMs else minOf((deadline - System.nanoTime()) / 1_000_000, timeoutMs)
+            if (timeoutMs > 0 && left <= 0) throw ThalovantTimeoutException("The link to the hub did not come back in time; the question was not sent.")
             it.ask(text,left,lang,sessionId,requestId,context,replySettleMs,emptyReplyWaitMs)
         }
     }
