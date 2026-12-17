@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.7 — Unreleased
+
+- **A question waits for a connection that dropped.** When the link was up and went down, `ThalovantClient.ask()` (`Client.kt`, `Question.kt`) waits for it to come back (at most 6 seconds, never past the caller's own timeout) and then sends the question, instead of failing it at once. The same when the link dies before the first byte of the question is written. A question of which any part may have reached the hub is never sent again, so a command cannot run twice. A hub that was never reached, a refused key and a changed hub key still fail at once. Same rule as the Python SDK (thalovant-python-sdk #130) and the Thalovant Mini. Tests: `src/test/kotlin/com/thalovant/sdk/QuestionOverADroppedLinkTest.kt`.
+
 ## 0.11.6
 
 - **Redaction of `https:user:pw@host`.** A special scheme (`http`, `https`, `ws`, `wss`, `ftp`, `file`) needs no slash for a URL reader, so the password stayed in redacted output and in the identity's printed form. It is now removed, in any letter case; other schemes still need a slash. Follows thalovant-python-sdk #128.

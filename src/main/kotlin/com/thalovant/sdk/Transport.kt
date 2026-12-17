@@ -364,11 +364,13 @@ public class HiveMindWssTransport(
         require(encrypt) { "Plaintext application messages are forbidden by HiveMind v3." }
         synchronized(sendLock) {
             checkCancellation()
-            val session = noiseSession ?: throw ThalovantConnectionException("Noise handshake is not complete.")
-            val webSocket = socket ?: throw ThalovantConnectionException("HiveMind WSS transport is not connected.")
-            for (frame in session.encrypt(message.toString().toByteArray())) {
+            val session = noiseSession ?: throw ThalovantNotSentException("Noise handshake is not complete.")
+            val webSocket = socket ?: throw ThalovantNotSentException("HiveMind WSS transport is not connected.")
+            for ((index, frame) in session.encrypt(message.toString().toByteArray()).withIndex()) {
                 if (!webSocket.send(ByteString.of(*frame))) {
-                    val error = ThalovantConnectionException("HiveMind WSS send failed.")
+                    // A socket that took none of the message has not sent it.
+                    val error = if (index == 0) ThalovantNotSentException("HiveMind WSS send failed.")
+                        else ThalovantConnectionException("HiveMind WSS send failed.")
                     failHandshake(error)
                     throw error
                 }

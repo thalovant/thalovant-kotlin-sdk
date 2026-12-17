@@ -29,3 +29,9 @@
 - **Problem:** chat apps (`/v1/bridges`) are not covered here; they are recorded as not applicable.
 - **Proposal:** if an app or service built on this SDK needs to connect or pause chat apps, record the obligation in the API's impact file first, then port the Python reference's `chat-apps` capability (models, `SecretValue`, the twelve owner routes, `fields` on the API error).
 - **Impact:** low today; avoids a silent gap if such an app appears.
+
+## Hub-side deduplication of questions by request id
+
+- **Problem:** a question cut after its first byte cannot be resent safely, because the hub would run a second copy (a light switched twice, two timers).
+- **Proposal:** the hub remembers the `request_id` of each utterance it dispatched for a minute and drops a repeat, and says so in its HELLO; only then may the SDKs resend a written question.
+- **Impact:** medium effort, hub and all SDKs; closes the remaining case.

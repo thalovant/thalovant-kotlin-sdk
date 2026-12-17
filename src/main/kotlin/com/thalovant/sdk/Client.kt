@@ -33,15 +33,30 @@ public class ThalovantClient(
     @Volatile
     private var connected = false
 
+    /**
+     * This client has had a ready link since it was last closed and since a
+     * question last waited a whole window in vain. Only then does a question
+     * wait for the link to come back.
+     */
+    @Volatile
+    private var linkProven = false
+
+    /** How many times [close] has been called; a change ends a question's wait. */
+    private val closes = java.util.concurrent.atomic.AtomicLong()
+
     public suspend fun connect(timeoutMs: Long = 6000) {
         if (connected && transport.connected && transport.handshakeComplete) {
+            linkProven = true
             return
         }
         transport.connect(timeoutMs)
         connected = true
+        linkProven = true
     }
 
     public suspend fun close() {
+        closes.incrementAndGet()
+        linkProven = false
         transport.disconnect()
         connected = false
     }
@@ -507,11 +522,42 @@ public class ThalovantClient(
                     }
                 }
             }) {
+                // A link that was up and dropped is waited for, briefly: see QuestionWait.
+                val closedAt = closes.get()
+                val stopped = { closes.get() != closedAt }
+                val proven = linkProven
+                var wait: QuestionWait? = null
+                suspend fun reach(cause: Exception) {
+                    if (!questionWorthWaitingFor(cause) || stopped()) throw cause
+                    val window = wait ?: QuestionWait(started + timeoutMs * 1_000_000).also { wait = it }
+                    window.until(cause, stopped, { linkProven = false }) { budget -> connect(budget) }
+                    if (stopped()) {
+                        // close() ran while the attempt was connecting.
+                        close()
+                        throw cause
+                    }
+                }
                 val connectBudget = remaining()
                 if (connectBudget <= 0) throw ThalovantTimeoutException("Request budget expired before connecting.")
-                connect(connectBudget)
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                transport.emitBus(ThalovantEvents.RECOGNIZER_LOOP_UTTERANCE, utterancePayload(prompt, lang), fullContext)
+                try {
+                    connect(connectBudget)
+                } catch (error: ThalovantException) {
+                    if (!proven) throw error
+                    reach(error)
+                }
+                while (true) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (wait != null && (wait!!.expired() || stopped())) {
+                        throw ThalovantConnectionException("The link to the hub did not come back in time to send the question.")
+                    }
+                    try {
+                        transport.emitBus(ThalovantEvents.RECOGNIZER_LOOP_UTTERANCE, utterancePayload(prompt, lang), fullContext)
+                        break
+                    } catch (error: ThalovantNotSentException) {
+                        // Only a send that wrote nothing is tried again.
+                        reach(error)
+                    }
+                }
             }
             try {
                 val progressed = withTimeoutOrNull(remaining()) { select { handled.onAwait {}; firstReply.onAwait {} } }
