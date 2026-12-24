@@ -40,3 +40,5 @@ The hub marked the request handled with no speech and no intent failure, which i
 ## Does printing `NativeSignIn.Begun` leak the PKCE verifier?
 
 Not from 0.11.2: `toString()` shows `<redacted>` for `verifier` and `state`. 0.11.1 and earlier printed them (the class is a `data class`).
+
+**Managed hub recovery.** `ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeoutMs` or cancellation still limits the call. The client never repeats the command.

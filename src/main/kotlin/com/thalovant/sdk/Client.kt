@@ -399,7 +399,7 @@ public class ThalovantClient(
      */
     public suspend fun ask(
         text: String,
-        timeoutMs: Long = 12000,
+        timeoutMs: Long = Long.MIN_VALUE,
         lang: String = "en-us",
         sessionId: String? = null,
         requestId: String? = null,
@@ -407,6 +407,15 @@ public class ThalovantClient(
         replySettleMs: Long? = null,
         emptyReplyWaitMs: Long? = null,
     ): ThalovantReply {
+        // Keep the JVM signature and distinguish an explicit 12000 from the default.
+        val implicit = timeoutMs == Long.MIN_VALUE
+        return askWithin(text, if (implicit) 12000 else timeoutMs, lang, sessionId, requestId,
+            context, replySettleMs, emptyReplyWaitMs, implicit)
+    }
+
+    internal suspend fun askWithin(text: String, timeoutMs: Long, lang: String, sessionId: String?,
+        requestId: String?, context: JsonObject, replySettleMs: Long?, emptyReplyWaitMs: Long?,
+        implicit: Boolean): ThalovantReply {
         val prompt = text.trim()
         require(prompt.isNotEmpty()) { "ask() requires a non-empty text prompt." }
         require(timeoutMs > 0) { "timeoutMs must be positive." }
@@ -415,7 +424,9 @@ public class ThalovantClient(
         require(effectiveEmptyWait >= 0 && effectiveSettle >= 0) { "Reply waits must be non-negative." }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         val started = System.nanoTime()
-        fun remaining(): Long = (timeoutMs - (System.nanoTime() - started) / 1_000_000).coerceAtLeast(0)
+        val grace = java.util.concurrent.atomic.AtomicLong()
+        val admitted = java.util.concurrent.atomic.AtomicBoolean()
+        fun remaining(): Long = (timeoutMs + grace.get() - (System.nanoTime() - started) / 1_000_000).coerceAtLeast(0)
         val effectiveRequestId = requestId ?: newRequestId()
         val correlation = reserveRuntimeId(effectiveRequestId, query = false)
         try {
@@ -465,6 +476,11 @@ public class ThalovantClient(
                 }
                 synchronized(lock) {
                     if (failureEvent != null || operationFailure != null) return@addBusListener
+                    if (event.name == "thalovant.runtime.waiting") {
+                        if (implicit && admitted.get() && events.isEmpty() && remaining() > 0 &&
+                            event.context["thalovant_interim"] == JsonPrimitive(true)) grace.compareAndSet(0, 45000)
+                        return@addBusListener
+                    }
                     if (!mediaBudget.accept(event)) return@addBusListener
                     when (event.name) {
                         ThalovantEvents.AUDIO_QUEUE -> events.add(event)
@@ -551,16 +567,21 @@ public class ThalovantClient(
                         throw ThalovantConnectionException("The link to the hub did not come back in time to send the question.")
                     }
                     try {
+                        admitted.set(true)
                         transport.emitBus(ThalovantEvents.RECOGNIZER_LOOP_UTTERANCE, utterancePayload(prompt, lang), fullContext)
                         break
                     } catch (error: ThalovantNotSentException) {
+                        admitted.set(false)
                         // Only a send that wrote nothing is tried again.
                         reach(error)
                     }
                 }
             }
             try {
-                val progressed = withTimeoutOrNull(remaining()) { select { handled.onAwait {}; firstReply.onAwait {} } }
+                suspend fun progress() = withTimeoutOrNull(remaining()) { select<Unit> { handled.onAwait {}; firstReply.onAwait {} } }
+                val initial = grace.get() == 0L
+                var progressed = progress()
+                if (progressed == null && initial && grace.get() != 0L) progressed = progress()
                 if (progressed == null && synchronized(lock) { fragments.isEmpty() && failureEvent == null && softFailureEvent == null && operationFailure == null })
                     throw ThalovantTimeoutException("Hub did not finish handling the utterance within ${timeoutMs}ms.")
                 if (synchronized(lock) { failureEvent == null && operationFailure == null && fragments.isEmpty() }) {

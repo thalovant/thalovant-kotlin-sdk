@@ -266,7 +266,7 @@ public class ThalovantConversation internal constructor(
     public val client: ThalovantClient, public val sessionId: String, public val lang: String,
     public val context: JsonObject,
 ) {
-    public suspend fun ask(text: String, timeoutMs: Long = 12000, context: JsonObject = EMPTY_JSON_OBJECT): ThalovantReply =
+    public suspend fun ask(text: String, timeoutMs: Long = Long.MIN_VALUE, context: JsonObject = EMPTY_JSON_OBJECT): ThalovantReply =
         client.ask(text, timeoutMs, lang, sessionId, context = mergeRuntimeContext(this.context, context))
     public suspend fun query(text: String, timeoutMs: Long = 12000, context: JsonObject = EMPTY_JSON_OBJECT): ThalovantReply =
         client.query(text, timeoutMs, lang, sessionId, context = mergeRuntimeContext(this.context, context))
