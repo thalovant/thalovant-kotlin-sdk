@@ -285,14 +285,16 @@ public class HubSession(connect: suspend () -> ThalovantClient,
         catch(error: ThalovantNoReplyException) { throw error }
         catch(error: Exception) { cleanupAfterFailure(error);throw error }
     }
-    public suspend fun ask(text: String,timeoutMs: Long=12000,lang: String="en-us",sessionId: String?=null,
+    public suspend fun ask(text: String,timeoutMs: Long=Long.MIN_VALUE,lang: String="en-us",sessionId: String?=null,
         requestId: String?=null,context: JsonObject=EMPTY_JSON_OBJECT,replySettleMs: Long?=null,emptyReplyWaitMs: Long?=null): ThalovantReply {
-        val deadline = System.nanoTime() + timeoutMs * 1_000_000
+        val implicit = timeoutMs == Long.MIN_VALUE
+        val budget = if (implicit) 12000L else timeoutMs
+        val deadline = System.nanoTime() + budget * 1_000_000
         return call(deadline) {
             // Time spent getting the link back is the question's own time.
-            val left = if (timeoutMs <= 0) timeoutMs else minOf((deadline - System.nanoTime()) / 1_000_000, timeoutMs)
-            if (timeoutMs > 0 && left <= 0) throw ThalovantTimeoutException("The link to the hub did not come back in time; the question was not sent.")
-            it.ask(text,left,lang,sessionId,requestId,context,replySettleMs,emptyReplyWaitMs)
+            val left = if (budget <= 0) budget else minOf((deadline - System.nanoTime()) / 1_000_000, budget)
+            if (budget > 0 && left <= 0) throw ThalovantTimeoutException("The link to the hub did not come back in time; the question was not sent.")
+            it.askWithin(text,left,lang,sessionId,requestId,context,replySettleMs,emptyReplyWaitMs,implicit)
         }
     }
     public suspend fun emit(eventType: String,data: JsonObject=EMPTY_JSON_OBJECT,context: JsonObject=EMPTY_JSON_OBJECT): Unit = call { it.emit(eventType,data,context) }

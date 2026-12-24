@@ -34,7 +34,7 @@ public fun requestContext(
 /** Request hints with the same deadline and cancellation behavior as ask. */
 public suspend fun ThalovantClient.askWithHints(
     text: String, sttLang: String? = null, pipeline: List<String>? = null, location: JsonObject? = null,
-    timeoutMs: Long = 12000, lang: String = "en-us", sessionId: String? = null,
+    timeoutMs: Long = Long.MIN_VALUE, lang: String = "en-us", sessionId: String? = null,
     requestId: String? = null, context: JsonObject = EMPTY_JSON_OBJECT,
     replySettleMs: Long? = null, emptyReplyWaitMs: Long? = null,
 ): ThalovantReply = ask(text, timeoutMs, lang, sessionId, requestId,

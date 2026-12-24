@@ -326,3 +326,5 @@ CodeRabbit also left six review-body items (nitpicks, not threads) on merged PRs
   - Refreshed the parity evidence hashes for the three changed files.
   - Replied to the old threads and resolved them.
 - **Oversight:** The work was done under an agent-run CodeRabbit audit requested by the repository owner. CI and this pull request's review are the merge gate. No release was cut by hand; `auto-release.yml` handles versioning on merge.
+
+**Managed hub recovery.** Keep the deadline and correlation cases in src/test/kotlin/com/thalovant/sdk/RuntimeTest.kt alongside the shared vectors.

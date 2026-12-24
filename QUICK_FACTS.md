@@ -15,3 +15,5 @@
 | Chat apps (`/v1/bridges`) | not covered (`chat-apps` not applicable); see the Python, Node, Go or Rust SDK or the MCP server |
 | Validate | `./gradlew --no-daemon build -PtestJavaVersion=17` (CI also runs 21) |
 | Release | merge to `main` with release-relevant changes -> `auto-release.yml` |
+
+**Managed hub recovery.** `ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeoutMs` or cancellation still limits the call. The client never repeats the command.
