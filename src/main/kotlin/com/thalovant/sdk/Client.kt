@@ -578,10 +578,15 @@ public class ThalovantClient(
                 }
             }
             try {
-                suspend fun progress() = withTimeoutOrNull(remaining()) { select<Unit> { handled.onAwait {}; firstReply.onAwait {} } }
-                val initial = grace.get() == 0L
+                suspend fun progress() = withTimeoutOrNull(minOf(remaining(), timeoutMs)) { select<Unit> { handled.onAwait {}; firstReply.onAwait {} } }
                 var progressed = progress()
-                if (progressed == null && initial && grace.get() != 0L) progressed = progress()
+                while (progressed == null && grace.get() != 0L && remaining() > 0) {
+                    if (!transport.connected || !transport.handshakeComplete)
+                        throw ThalovantConnectionException("Hub disconnected while the question was queued.")
+                    progressed = withTimeoutOrNull(minOf(250L, remaining())) {
+                        select<Unit> { handled.onAwait {}; firstReply.onAwait {} }
+                    }
+                }
                 if (progressed == null && synchronized(lock) { fragments.isEmpty() && failureEvent == null && softFailureEvent == null && operationFailure == null })
                     throw ThalovantTimeoutException("Hub did not finish handling the utterance within ${timeoutMs}ms.")
                 if (synchronized(lock) { failureEvent == null && operationFailure == null && fragments.isEmpty() }) {

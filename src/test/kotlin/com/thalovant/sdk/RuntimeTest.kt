@@ -43,6 +43,25 @@ private class RuntimeFake : HiveMindRuntimeTransport {
 private const val CARRY_SETTLE_MS = 200L
 
 class RuntimeTest {
+    @Test fun publicAskDistinguishesImplicitFromExplicitTwelveSeconds() = runBlocking {
+        suspend fun checkBudget(implicit: Boolean) {
+            val fake = RuntimeFake()
+            fake.emitAction = {
+                val ctx = fake.emitted.last().context
+                val progress = JsonObject(ctx + ("thalovant_interim" to JsonPrimitive(true)))
+                fake.deliver(ThalovantEvent("thalovant.runtime.waiting", EMPTY_JSON_OBJECT, progress))
+                delay(13000)
+                fake.deliver(ThalovantEvent("speak", buildJsonObject { put("utterance", "final") }, ctx))
+            }
+            val sdk = client(fake)
+            if (implicit) assertEquals("final", sdk.ask("hello").text)
+            else assertFailsWith<ThalovantTimeoutException> { sdk.ask("hello", timeoutMs = 12000) }
+            assertEquals(1, fake.emitted.size)
+        }
+        awaitAll(async { checkBudget(true) }, async { checkBudget(false) })
+        Unit
+    }
+
     @Test fun queueNoticeOnlyExtendsImplicitWait() = runBlocking {
         for (implicit in listOf(true, false)) {
             val fake = RuntimeFake()

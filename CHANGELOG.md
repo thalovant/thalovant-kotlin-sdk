@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.8 — Unreleased
+## 0.11.8
 
 - `ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeoutMs` or cancellation still limits the call. The client never repeats the command.
 
