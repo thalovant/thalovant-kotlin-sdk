@@ -38,8 +38,7 @@ public class ThalovantClient(
      * question last waited a whole window in vain. Only then does a question
      * wait for the link to come back.
      */
-    @Volatile
-    private var linkProven = false
+    private val linkProof = LinkProof()
 
     /** How many times [close] has been called; a change ends a question's wait. */
     private val closes = java.util.concurrent.atomic.AtomicLong()
@@ -58,7 +57,7 @@ public class ThalovantClient(
      */
     internal suspend fun openLink(timeoutMs: Long = 6000, givenUp: () -> Boolean = { false }) {
         if (connected && transport.connected && transport.handshakeComplete) {
-            linkProven = true
+            linkProof.cameUp()
             return
         }
         dial(timeoutMs, givenUp)
@@ -72,7 +71,7 @@ public class ThalovantClient(
         val wss = transport as? HiveMindWssTransport
         if (wss != null) wss.connect(timeoutMs, givenUp) else transport.connect(timeoutMs)
         connected = true
-        linkProven = true
+        linkProof.cameUp()
     }
 
     public suspend fun close(): Unit = hangUp(byCaller = true)
@@ -82,7 +81,7 @@ public class ThalovantClient(
 
     private suspend fun hangUp(byCaller: Boolean) {
         closes.incrementAndGet()
-        linkProven = false
+        linkProof.clear()
         val wss = transport as? HiveMindWssTransport
         if (wss != null) wss.hangUp(byCaller) else transport.disconnect()
         connected = false
@@ -555,6 +554,7 @@ public class ThalovantClient(
                     if (responseSessionId == null) responseSessionId = event.sessionId?.takeIf { it.isNotBlank() }
                 }
             }
+            val question = recovery ?: QuestionRecovery(started + timeoutMs * 1_000_000)
             // The I/O worker retains transport ownership while cancellation retires an admitted write.
             val operation = launchRuntimeIo(onFailure = { error ->
                 synchronized(lock) {
@@ -572,11 +572,11 @@ public class ThalovantClient(
                 // A link that was up and dropped is waited for, briefly: see QuestionWait.
                 val closedAt = closes.get()
                 val stopped = { closes.get() != closedAt }
-                val proven = linkProven
-                val question = recovery ?: QuestionRecovery(started + timeoutMs * 1_000_000)
+                val proven = linkProof.holds
                 suspend fun reach(cause: Exception) {
                     if (!questionWorthWaitingFor(cause) || stopped()) throw cause
-                    question.open().until(cause, stopped, { linkProven = false }) { budget -> openLink(budget, stopped) }
+                    val window = question.open()
+                    window.until(cause, stopped, { linkProof.spent(window) }) { budget -> openLink(budget, stopped) }
                     if (stopped()) {
                         // close() ran while the attempt was connecting, and took
                         // this attempt's connection with it. One that is up now is
@@ -598,14 +598,18 @@ public class ThalovantClient(
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     if (question.wait?.let { it.expired() || stopped() } == true) {
                         question.heldBack = !stopped()
-                        throw ThalovantConnectionException("The link to the hub did not come back in time to send the question.")
+                        throw questionLinkNotBackInTime()
                     }
                     try {
                         admitted.set(true)
-                        transport.emitBus(ThalovantEvents.RECOGNIZER_LOOP_UTTERANCE, utterancePayload(prompt, lang), fullContext)
+                        val place = SendPlace(question).also { question.place = it }
+                        kotlinx.coroutines.withContext(place) {
+                            transport.emitBus(ThalovantEvents.RECOGNIZER_LOOP_UTTERANCE, utterancePayload(prompt, lang), fullContext)
+                        }
                         break
                     } catch (error: ThalovantNotSentException) {
                         admitted.set(false)
+                        question.place = null
                         // Only a send that wrote nothing is tried again.
                         reach(error)
                     }
@@ -658,7 +662,7 @@ public class ThalovantClient(
                     return ThalovantReply(fragments.joinToString(" "), fragments.toList(), failure == null, failure == null,
                         replySessionId, effectiveRequestId, events.toList(), failure, mediaBudget.dropped)
                 }
-            } finally { operation.cancel(); subscription.close() }
+            } finally { question.place?.withdraw(); operation.cancel(); subscription.close() }
         } finally { correlation.close() }
     }
 

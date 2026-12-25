@@ -150,7 +150,10 @@ public class HiveMindWssTransport(
         // no close, no error recorded against it. Once its turn has come the
         // write is not: half a frame, or a nonce spent and never sent, would
         // break the Noise stream for every frame after it.
-        val sentOn = sendQueue.withLock { sendHiveMessageChecked(message, true) { caller.ensureActive() } }
+        // A question's turn also ends with its time; see [SendPlace].
+        val place = caller[SendPlace]
+        val sentOn = if (place == null) sendQueue.withLock { sendHiveMessageChecked(message, true) { caller.ensureActive() } }
+            else place.inTurn(sendQueue) { sendHiveMessageChecked(message, true) { caller.ensureActive(); place.admit() } }
         // The link of the write, not whichever is current by now: a close, a
         // disconnect or a redial may have moved the transport on already.
         settle(sentOn)

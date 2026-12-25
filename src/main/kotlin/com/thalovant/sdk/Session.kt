@@ -171,9 +171,10 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     private val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private var client: ThalovantClient? = null
     private var retired: ThalovantClient? = null
+    private var retiring: Deferred<Unit>? = null
     private var closed = false
     /** The session has held a client since a question last waited a whole window for one in vain. */
-    @Volatile private var linkProven = false
+    private val linkProof = LinkProof()
     private var warming: Job? = null
     private class Listener(val name: String,val handler: (ThalovantEvent)->Unit,var bound: ThalovantSubscription? = null)
     private val listeners = linkedSetOf<Listener>()
@@ -200,7 +201,19 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     // Failed disconnects can retain a live transport: retry cleanup before replacement.
     // Only the session's own close() is the caller hanging up; any other drop
     // fails a reply still waiting for the hub's verdict on that link.
-    private suspend fun cleanup(byCaller: Boolean = false) { retired?.let { if (byCaller) it.close() else it.drop(); retired=null } }
+    // The close runs on the session's scope: a caller that gives up on a slow
+    // one leaves it running, and the next call waits for it before dialling.
+    private suspend fun cleanup(byCaller: Boolean = false) {
+        synchronized(lock) {
+            val old = retired ?: return
+            retiring ?: scope.async {
+                try {
+                    if (byCaller) old.close() else old.drop()
+                    synchronized(lock) { retired = null }
+                } finally { synchronized(lock) { retiring = null } }
+            }.also { retiring = it }
+        }.await()
+    }
     private suspend fun drop(byCaller: Boolean = false) {
         synchronized(lock) {
             if (client != null) { retired=client; client=null }
@@ -209,7 +222,7 @@ public class HubSession(connect: suspend () -> ThalovantClient,
         linkUp.value = false
         cleanup(byCaller)
     }
-    private suspend fun ensure(): ThalovantClient {
+    private suspend fun ensure(question: QuestionRecovery? = null): ThalovantClient {
         synchronized(lock) { check(!closed) { "Hub session is closed" }; client?.let { return it } }
         cleanup()
         var fresh: ThalovantClient? = null
@@ -219,7 +232,7 @@ public class HubSession(connect: suspend () -> ThalovantClient,
             synchronized(lock) {
                 check(!closed) { "Hub session is closed" }
                 for (listener in listeners) listener.bound=fresh.on(listener.name,handler=listener.handler)
-                client=fresh;retryAt=0.0;retryWait=policy.retrySeconds;linkProven=true
+                client=fresh;retryAt=0.0;retryWait=policy.retrySeconds;linkProof.cameUp()
             }
             linkUp.value = true
             // A link made here is up, whichever call made it: connect(),
@@ -231,12 +244,20 @@ public class HubSession(connect: suspend () -> ThalovantClient,
             return fresh
         } catch (error: Exception) {
             synchronized(lock) { retryAt=clock()+retryWait;retryWait=policy.nextWait(retryWait);retired=fresh }
-            cleanupAfterFailure(error)
+            cleanupAfterFailure(error, question)
             throw error
         }
     }
-    private suspend fun cleanupAfterFailure(original: Exception) {
-        try { withContext(NonCancellable) { drop() } }
+    /** Drops the client, waiting for its close no longer than [question] has. */
+    private suspend fun cleanupAfterFailure(original: Exception, question: QuestionRecovery? = null) {
+        try {
+            withContext(NonCancellable) {
+                if (question?.bounded == true) {
+                    val dropping = scope.async(start = CoroutineStart.UNDISPATCHED) { drop() }
+                    withTimeoutOrNull(question.sendLeftMs()) { dropping.await() }
+                } else drop()
+            }
+        }
         catch (cleanup: Exception) { if (cleanup !== original) original.addSuppressed(cleanup) }
     }
     public fun warm(): Job? = synchronized(lock) {
@@ -255,12 +276,15 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     /**
      * [ensure] for an ask: when the session has had a link and cannot dial one
      * now, keep trying for the question's window. The retry ladder counts the
-     * whole wait as the one failure it began with.
+     * whole wait as the one failure it began with. Every attempt, the first
+     * included, ends with the question's timeout, and so does closing a dead
+     * link before it.
      */
     private suspend fun ensureForQuestion(question: QuestionRecovery): ThalovantClient {
-        val proven = linkProven
+        val proven = linkProof.holds
         try {
-            return ensure()
+            if (!question.bounded) return ensureAlive()
+            return withTimeoutOrNull(question.leftMs()) { ensureAlive(question) } ?: throw questionNotSentInTime()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -268,7 +292,8 @@ public class HubSession(connect: suspend () -> ThalovantClient,
             val (at, step) = synchronized(lock) { retryAt to retryWait }
             var made: ThalovantClient? = null
             try {
-                question.open().until(error, { synchronized(lock) { closed } }, { linkProven = false }) { made = ensure() }
+                val window = question.open()
+                window.until(error, { synchronized(lock) { closed } }, { linkProof.spent(window) }) { made = ensure(question) }
             } catch (failed: Exception) {
                 synchronized(lock) { retryAt = at; retryWait = step }
                 throw failed
@@ -276,11 +301,19 @@ public class HubSession(connect: suspend () -> ThalovantClient,
             return made!!
         }
     }
-    private suspend fun <T> call(question: QuestionRecovery? = null, block: suspend (ThalovantClient)->T): T = busy.withLock {
+    /** [ensure], once a client whose link is gone has been let go. */
+    private suspend fun ensureAlive(question: QuestionRecovery? = null): ThalovantClient {
         val current=synchronized(lock) { client }
         if(current != null && !alive(current))drop()
-        val connected=if(question == null) ensure() else ensureForQuestion(question)
-        try { block(connected) }
+        return ensure(question)
+    }
+    /** Takes this session's turn; a question gives up its place when its timeout passes. */
+    private suspend fun <T> call(question: QuestionRecovery? = null, block: suspend (ThalovantClient)->T): T =
+        if (question?.bounded == true) busy.withLockWithin(question.leftMs(), ::questionNotSentInTime) { callNow(question, block) }
+        else busy.withLock { callNow(question, block) }
+    private suspend fun <T> callNow(question: QuestionRecovery?, block: suspend (ThalovantClient)->T): T {
+        val connected=if(question == null) ensureAlive() else ensureForQuestion(question)
+        try { return block(connected) }
         // A refusal, or a request handled with nothing to say: either one is
         // the hub answering, so the link stays.
         catch(error: ThalovantRuntimeException) { throw error }
@@ -289,8 +322,8 @@ public class HubSession(connect: suspend () -> ThalovantClient,
             // Nothing was sent and the link is up: it stays, for the calls beside and after this one.
             if (question?.heldBack == true && alive(connected)) throw error
             // The client waited a whole window in vain; the session does not wait another.
-            if (question?.wait?.ranOut == true) linkProven = false
-            cleanupAfterFailure(error);throw error
+            question?.wait?.let { if (it.ranOut) linkProof.spent(it) }
+            cleanupAfterFailure(error, question);throw error
         }
     }
     public suspend fun ask(text: String,timeoutMs: Long=Long.MIN_VALUE,lang: String="en-us",sessionId: String?=null,
@@ -298,13 +331,13 @@ public class HubSession(connect: suspend () -> ThalovantClient,
         val implicit = timeoutMs == Long.MIN_VALUE
         val budget = if (implicit) 12000L else timeoutMs
         val deadline = System.nanoTime() + budget * 1_000_000
-        val question = QuestionRecovery(deadline)
+        val question = QuestionRecovery(deadline, bounded = budget > 0)
         return call(question) {
             // Time spent getting the link back is the question's own time.
             val left = if (budget <= 0) budget else minOf((deadline - System.nanoTime()) / 1_000_000, budget)
             if (budget > 0 && left <= 0) {
                 question.heldBack = true
-                throw ThalovantTimeoutException("The link to the hub did not come back in time; the question was not sent.")
+                throw questionNotSentInTime()
             }
             it.askWithin(text,left,lang,sessionId,requestId,context,replySettleMs,emptyReplyWaitMs,implicit,question)
         }

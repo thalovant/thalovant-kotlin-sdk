@@ -51,11 +51,18 @@ internal fun enabledValue(element: JsonElement?, fallback: Boolean): Boolean {
     }
 }
 
-/** Positive-integer coercion with fallback, mirroring the Node SDK `numberValue`. */
-internal fun positiveIntValue(element: JsonElement?, fallback: Int): Int {
-    val raw = optionalString(element) ?: return fallback
-    val parsed = raw.toIntOrNull() ?: return fallback
-    return if (parsed > 0) parsed else fallback
+/** An identity's port, under the first of its spellings that holds one: a blank one hides no other. 5679 without any. */
+internal fun portOf(input: JsonObject): Int {
+    for (name in listOf("default_port", "defaultPort", "port", "hub_http_port")) {
+        val value = input[name] ?: continue
+        val text = (value as? JsonPrimitive)?.let { if (it is JsonNull) "" else it.content.trim() } ?: value.toString()
+        if (text.isEmpty()) continue
+        val port = text.toIntOrNull()
+            ?: (value as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toDoubleOrNull()?.let { number -> number.toInt().takeIf { it.toDouble() == number } }
+            ?: throw ThalovantIdentityException("Identity field must be an integer: $name")
+        return if (port > 0) port else 5679
+    }
+    return 5679
 }
 
 /** Truthiness check used by the HiveMind handshake, mirroring JS truthiness for JSON values. */
