@@ -1,5 +1,11 @@
 # Suggestions: thalovant-kotlin-sdk
 
+## Let an application keep one hub session id
+
+- **Problem:** `HiveMindWssTransport.helloMessage()` (`Transport.kt`) makes a new session id for every connection. A hub addresses later messages, such as a reminder, to the connection that asked, so they are lost after a reconnect.
+- **Proposal:** port `hub_session_id` from Python 0.14.0 (thalovant-python-sdk `docs/lasting-session-id-porting.md`): an optional id on `ThalovantClient` and `HiveMindWssTransport`, checked (1 to 128 of `A-Za-z0-9._-`, not `default`), used in every HELLO and as the default session of outgoing messages, with the cases of `tests/test_hub_session_id.py`. Existing constructors must keep working.
+- **Impact:** medium. A new public option for clients that stay on one hub; nothing changes without it. The other SDKs lack it too.
+
 ## Give `sendHiveMessage` a way to say the hub refused
 
 - **Problem:** `HiveMindWssTransport.sendHiveMessage()` (`Transport.kt`) is public and not `suspend`, so it returns once the frame is written and cannot wait for the hub's verdict. After a `connect()` with the default window that is enough; during another call's dial it is not.

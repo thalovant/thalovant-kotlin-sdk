@@ -6,6 +6,7 @@
 - **Fixed.** The gap noted on 2026-12-15 below, a leading control character that hides a URL from the redaction (`URL_PREFIX`, `Protocols.kt`; `Parity0142Test`). The Python reference still misses the form without slashes (`\0https:user:pw@host`).
 - **Open.** `HubSession.ask()` waits for the call before it with no bound of its own (`call`, `Session.kt`). A question whose `timeoutMs` passed meanwhile is not sent, but it fails only at its turn, and the session then drops its link.
 - **Open.** A `timeoutMs` under about 260 ms leaves no time to wait for a dropped link, so such a question fails at its first failed attempt (`QuestionWait.until`). The Python reference does the same, so it is to be changed there first.
+- **Open.** Every connection takes a new session id (`helloMessage`, `Transport.kt`), so what a hub sends later, such as a reminder, is lost once the client has reconnected. Python 0.14.0 has an option for it, `hub_session_id`; this SDK does not (raised by CodeRabbit on #64). It is a feature to port, not part of these fixes; see `SUGGESTIONS.md`.
 
 ## 2026-12-24 - Fixed in 0.11.9: a send reported as done on a connection the hub refused
 
