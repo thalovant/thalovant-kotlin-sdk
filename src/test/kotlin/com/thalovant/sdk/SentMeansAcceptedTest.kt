@@ -81,6 +81,12 @@ class SentMeansAcceptedTest {
         return dialling
     }
 
+    /** The session the hub opens after the first [known]: it does so only once it has read the client's last message. */
+    private suspend fun newSession(hub: FakeHub, known: Int = 0): FakeHub.Session {
+        until("the hub has the session") { hub.sessions.size > known }
+        return hub.sessions.last()
+    }
+
     @Test
     fun `an emit on a link the hub refuses fails with the refusal`() {
         for (code in listOf(1000, 1005, 1008)) {
@@ -335,9 +341,9 @@ class SentMeansAcceptedTest {
                 try {
                     val heard = kotlinx.coroutines.CompletableDeferred<Unit>()
                     spoken.on("hub.ready") { heard.complete(Unit) }
+                    val known = hub.sessions.size
                     spoken.connect()
-                    until("the hub has the session") { hub.sessions.isNotEmpty() }
-                    hub.sessions.last().sendBus("hub.ready")
+                    newSession(hub, known).sendBus("hub.ready")
                     withTimeout(5_000) { heard.await() }
                     assertTrue(measureTimeMillis { spoken.emit("thalovant.test") } < 300)
                 } finally {
@@ -354,7 +360,7 @@ class SentMeansAcceptedTest {
                 val client = eager(hub)
                 client.connect()
                 val sending = async(Dispatchers.Default) { runCatching { client.emit("thalovant.test") } }
-                assertNotNull(hub.sessions.first().awaitBus("thalovant.test"))
+                assertNotNull(newSession(hub).awaitBus("thalovant.test"))
                 val elapsed = measureTimeMillis {
                     client.close()
                     assertNull(withTimeout(5_000) { sending.await() }.exceptionOrNull())
@@ -372,7 +378,7 @@ class SentMeansAcceptedTest {
                 try {
                     session.connect()
                     val sending = async(Dispatchers.Default) { runCatching { session.reply(received, "thalovant.test.answer") } }
-                    assertNotNull(hub.sessions.first().awaitBus("thalovant.test.answer"))
+                    assertNotNull(newSession(hub).awaitBus("thalovant.test.answer"))
                     // A question that times out makes the session drop its link.
                     launch(Dispatchers.Default) { runCatching { session.ask("hello", timeoutMs = 50) } }
                     assertIs<ThalovantConnectionException>(withTimeout(5_000) { sending.await() }.exceptionOrNull())
@@ -464,7 +470,7 @@ class SentMeansAcceptedTest {
                     // Held on this thread: by the time it looks, its link is
                     // refused and the client is on another one, which is kept.
                     val first = async { runCatching { client.emit("thalovant.test.first") } }
-                    launch {
+                    val redial = launch {
                         until("the hub has the frame") { hub.refusedFrames.size == 2 }
                         val ended = (client.transport as HiveMindWssTransport).linkEnded()
                         while (!ended.isCompleted) Thread.sleep(5)
@@ -477,6 +483,7 @@ class SentMeansAcceptedTest {
                         }.join()
                     }
                     assertIs<ThalovantClientKeyRejectedException>(first.await().exceptionOrNull())
+                    redial.join()
                     assertNotNull(hub.sessions.single().awaitBus("thalovant.test.second"))
                 } finally {
                     client.close()
@@ -498,12 +505,55 @@ class SentMeansAcceptedTest {
                     val dialling = launch(Dispatchers.Default) { client.connect(10_000) }
                     until("the second handshake ends") { client.transport.connected && client.transport.handshakeComplete }
                     val sending = async(Dispatchers.Default) { runCatching { client.emit("thalovant.test") } }
-                    until("the hub has the session") { hub.sessions.isNotEmpty() }
-                    assertNotNull(hub.sessions.last().awaitBus("thalovant.test"))
+                    assertNotNull(newSession(hub).awaitBus("thalovant.test"))
                     dialling.cancel()
                     val failure = withTimeout(5_000) { sending.await() }.exceptionOrNull()
                     assertIs<ThalovantConnectionException>(failure)
                     assertFalse(failure is ThalovantNotSentException)
+                } finally {
+                    client.close()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a close long after the handshake is a drop, whoever gave up waiting before it`() {
+        FakeHub().use { hub ->
+            runBlocking {
+                val client = eager(hub)
+                try {
+                    client.connect()
+                    // Given up just as the window ends, while the verdict is being given.
+                    val sending = launch(Dispatchers.Default) { client.emit("thalovant.test") }
+                    delay(DEFAULT_ACCEPTANCE_WINDOW_MS + 8)
+                    sending.cancel()
+                    delay(500)
+                    newSession(hub).socket.close(1000, null)
+                    until("the close is read") { !client.transport.connected }
+                    val later = runCatching { client.transport.emitBus("thalovant.test", EMPTY_JSON_OBJECT, EMPTY_JSON_OBJECT) }
+                    assertIs<ThalovantNotSentException>(later.exceptionOrNull())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a link still dialling is not confirmed by the time spent dialling`() {
+        FakeHub().use { hub ->
+            hub.handshakeDelayMs = 600
+            hub.refuseNext.set(1)
+            hub.refusalDelayMs = 300
+            runBlocking {
+                val client = eager(hub)
+                try {
+                    val dialling = launch(Dispatchers.Default) { runCatching { client.connect(10_000) } }
+                    until("the dial has begun") { hub.attempts.get() == 1 }
+                    val confirmed = runCatching { (client.transport as HiveMindWssTransport).confirm() }
+                    assertFalse(confirmed.getOrDefault(false), "the hub had yet to refuse this link")
+                    dialling.join()
                 } finally {
                     client.close()
                 }

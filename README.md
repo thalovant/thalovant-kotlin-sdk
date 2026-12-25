@@ -77,8 +77,9 @@ or a command that only acts. `ask()` and `query()` then throw
 `HubSession` keeps its link. A plain `ThalovantTimeoutException` means the hub
 never said it finished.
 
-`emit()`, `sendUtterance()` and the other calls that wait for no answer return
-once the hub is known to hold the connection. If the hub refuses this client's
+`emit()`, `sendUtterance()` and the client's other `suspend` calls that wait for
+no answer return once the hub is known to hold the connection, or when you call
+`close()` while they wait. If the hub refuses this client's
 key they throw `ThalovantClientKeyRejectedException`: pair the client again, or
 use the key folder it was paired with. A send that returns does not say that the
 hub acted on the message.

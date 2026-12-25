@@ -234,9 +234,12 @@ public class HiveMindWssTransport(
         @Volatile
         var handshakeCompletedNs: Long? = null
 
-        /** The window is over and [settle] is giving the reading thread its turn; a close read now came in time. */
-        @Volatile
-        var deciding: Boolean = false
+        /**
+         * How many calls began to wait inside the window and wait still: they
+         * give the reading thread its turn once the window is over, and a
+         * close read before they are done counts as one that came in time.
+         */
+        var deciding: Int = 0
 
         /** Ended by [disconnect], with nothing from the hub before it. */
         @Volatile
@@ -359,12 +362,15 @@ public class HiveMindWssTransport(
             // caller is still listening -- rather than landing silently on a
             // connection that has already been reported good.
             if (acceptanceWindowMs > 0) {
-                withTimeoutOrNull(acceptanceWindowMs) { dialled.ended.await() }
-                if (acceptanceWindowMs >= REFUSAL_SETTLE_MS && !dialled.ended.isCompleted) settle(dialled)
+                val began = System.nanoTime()
+                val whole = acceptanceWindowMs >= REFUSAL_SETTLE_MS
+                if (whole) decide(dialled)
+                withTimeoutOrNull(acceptanceWindowMs - (System.nanoTime() - began) / 1_000_000) { dialled.ended.await() }
                 // Read from the link, not from what the wait returned: when
                 // this thread was held past the window, the timer and a close
                 // that came in time are both due, and the timer can win.
                 if (dialled.ended.isCompleted) throw dialled.ended.await()
+                if (whole && !dialled.accepted.isCompleted) throw unconfirmed()
             }
         } catch (error: Throwable) {
             synchronized(sendLock) {
@@ -385,35 +391,53 @@ public class HiveMindWssTransport(
     }
 
     /**
-     * Returns once the hub is known to hold the session of [link], and throws
-     * when it is known not to; see [sendHiveFrame]. A wait that runs out is
-     * never taken for acceptance: only a link still open after the window is,
-     * and only once the thread that reads the socket has had its turn.
+     * Waits until [link], which is past its handshake, is accepted or ended. A
+     * wait that runs out is never taken for acceptance: only a link still open
+     * after the window is, and only once the thread that reads the socket has
+     * had its turn.
      */
-    private suspend fun settle(link: Link) {
-        if (link.accepted.isCompleted) return
+    private suspend fun decide(link: Link) {
+        if (!link.undecided) return
         // Not on the caller's thread, which may be one its program holds.
         withContext(Dispatchers.IO) {
-            link.awaitVerdict(REFUSAL_SETTLE_MS - link.sinceHandshakeMs())
-            var turns = 0
-            while (link.undecided && turns++ < READER_TURNS) {
-                // If the process itself was held -- a phone that froze the app
-                // -- the timer and a close waiting on the socket are due
-                // together. So accept only after a short wait that took no
-                // longer than it should: the reading thread ran meanwhile too.
-                link.deciding = true
-                val began = System.nanoTime()
-                link.awaitVerdict(READER_TURN_MS)
-                if ((System.nanoTime() - began) / 1_000_000 <= READER_TURN_MS + READER_LATE_MS) {
-                    synchronized(sendLock) {
-                        // The current link, and past its handshake: a health check can ask about one still dialling.
-                        if (link.undecided && link === this@HiveMindWssTransport.link && link.handshakeCompletedNs != null) link.accepted.complete(Unit)
+            val left = REFUSAL_SETTLE_MS - link.sinceHandshakeMs()
+            // A call that comes after the window knows nothing of when a close
+            // it meets was sent, so only one that waited through it counts.
+            if (left > 0) synchronized(sendLock) { link.deciding++ }
+            try {
+                link.awaitVerdict(left)
+                var turns = 0
+                while (link.undecided && turns++ < READER_TURNS) {
+                    // If the process itself was held -- a phone that froze the
+                    // app -- the timer and a close waiting on the socket are
+                    // due together. So accept only after a short wait that took
+                    // no longer than it should: the reading thread ran too.
+                    val began = System.nanoTime()
+                    link.awaitVerdict(READER_TURN_MS)
+                    if ((System.nanoTime() - began) / 1_000_000 <= READER_TURN_MS + READER_LATE_MS) {
+                        synchronized(sendLock) {
+                            if (link.undecided && link === this@HiveMindWssTransport.link && link.sinceHandshakeMs() >= REFUSAL_SETTLE_MS) {
+                                link.accepted.complete(Unit)
+                            }
+                        }
                     }
                 }
+            } finally {
+                if (left > 0) synchronized(sendLock) { link.deciding-- }
             }
         }
+    }
+
+    private fun unconfirmed() = ThalovantConnectionException("Whether the hub accepted this connection could not be confirmed.")
+
+    /**
+     * Returns once the hub is known to hold the session of [link], and throws
+     * when it is known not to; see [sendHiveFrame].
+     */
+    private suspend fun settle(link: Link) {
+        decide(link)
         if (link.accepted.isCompleted) return
-        if (!link.ended.isCompleted) throw ThalovantConnectionException("Whether the hub accepted this connection could not be confirmed.")
+        if (!link.ended.isCompleted) throw unconfirmed()
         val reason = link.ended.await()
         if (reason is ThalovantIdentityException) throw reason
         if (link.closedByCaller) return
@@ -429,6 +453,8 @@ public class HiveMindWssTransport(
      */
     internal suspend fun confirm(): Boolean {
         val current = synchronized(sendLock) { link }
+        // Another call's redial, whose window has not begun.
+        if (current.handshakeCompletedNs == null) return false
         try {
             settle(current)
         } catch (_: ThalovantConnectionException) {
@@ -771,10 +797,10 @@ public class HiveMindWssTransport(
          * ordinary failure, as the reference reads it.
          */
         private fun closedAfterHandshake(code: Int): ThalovantException {
-            // A close read while the verdict is being given was on the socket
-            // when the window ended; only its reading came late.
+            // A close read while a call still waits for the verdict was on the
+            // socket when the window ended; only its reading came late.
             val sinceMs = link.sinceHandshakeMs()
-            val afterMs = if (link.deciding && !link.accepted.isCompleted) minOf(sinceMs, REFUSAL_SETTLE_MS) else sinceMs
+            val afterMs = if (link.deciding > 0 && !link.accepted.isCompleted) minOf(sinceMs, REFUSAL_SETTLE_MS) else sinceMs
             // OkHttp hands the code over with the close itself, so it is never late here.
             val refused = closeRefuses(code, closedAfterHandshakeMs = afterMs, codeLateMs = 0, afterAuthenticatedFrame = link.heardFromHub)
             return when {
@@ -825,13 +851,13 @@ public class HiveMindWssTransport(
     }
 
     private companion object {
-        /** How long [settle] waits after the window for the reading thread to report a close. */
+        /** How long [decide] waits after the window for the reading thread to report a close. */
         const val READER_TURN_MS: Long = 20
 
         /** How much longer than that it may take before the process counts as having been held. */
         const val READER_LATE_MS: Long = 50
 
-        /** How often [settle] tries before it says it could not tell. */
+        /** How often [decide] tries before it says it could not tell. */
         const val READER_TURNS: Int = 50
 
         val defaultClient: OkHttpClient = OkHttpClient.Builder()

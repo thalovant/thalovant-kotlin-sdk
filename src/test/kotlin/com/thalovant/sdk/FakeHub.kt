@@ -100,6 +100,10 @@ internal class FakeHub : AutoCloseable {
     @Volatile
     var refuseAccessKey: Boolean = false
 
+    /** How long the hub takes to open the handshake once the socket is up. */
+    @Volatile
+    var handshakeDelayMs: Long = 0
+
     /** How many of the client's encrypted frames a refusing hub reads, unanswered, before it closes. */
     @Volatile
     var refusalReads: Int = 1
@@ -209,6 +213,7 @@ internal class FakeHub : AutoCloseable {
                 kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(50); refuse(webSocket) }
                 return
             }
+            if (handshakeDelayMs > 0) Thread.sleep(handshakeDelayMs)
             webSocket.send(hiveMessage("hello", hello).toString())
             webSocket.send(hiveMessage("shake", offered).toString())
         }
