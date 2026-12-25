@@ -95,6 +95,27 @@ class QuestionDeadlineTest {
     }
 
     @Test
+    fun `a question given up before it stands in line is not written and leaves the link alone`() {
+        val question = QuestionRecovery(System.nanoTime() + 20_000L * 1_000_000)
+        question.leaveLine()
+        assertTrue(question.heldBack)
+        assertFailsWith<kotlinx.coroutines.CancellationException> { question.standInLine() }
+
+        // The same between two attempts, once a new link is up.
+        val again = QuestionRecovery(System.nanoTime() + 20_000L * 1_000_000)
+        again.standInLine()
+        again.stepOut()
+        again.leaveLine()
+        assertTrue(again.heldBack)
+
+        // A transport of the caller's own never says it waits: the message may be out.
+        val own = QuestionRecovery(System.nanoTime() + 20_000L * 1_000_000)
+        own.standInLine()
+        own.leaveLine()
+        assertFalse(own.heldBack)
+    }
+
+    @Test
     fun `nothing is written after the window a session handed over`(): Unit = runBlocking {
         FakeHub().use { hub ->
             val client = linked(hub)

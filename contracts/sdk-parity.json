@@ -19,7 +19,7 @@
     },
     "binary": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Client.kt": "acacb37253184db8126504dfdcf0290232c4f5a0d5d257d7ac82d2900f4346a5",
+        "src/main/kotlin/com/thalovant/sdk/Client.kt": "d28dbaece577d50133d8b980c9f71b85059291932445e9babfff9f6cd7390fe4",
         "src/main/kotlin/com/thalovant/sdk/Events.kt": "83efd1aab73ec51dad082bd260d99693dcf6471ef6c04f4060f45ac39e8d120a",
         "src/main/kotlin/com/thalovant/sdk/Transport.kt": "1d49f3ad2fba2d2a10a18cd9156b40d091dadd931d36ead3d537e2ea56ef314b",
         "src/main/kotlin/com/thalovant/sdk/Wire.kt": "3f7c99de6e13714a2a610f6a22f293d7e9141998b83b77d9ed93519be082941b"
@@ -125,7 +125,7 @@
     },
     "conversation": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Client.kt": "acacb37253184db8126504dfdcf0290232c4f5a0d5d257d7ac82d2900f4346a5",
+        "src/main/kotlin/com/thalovant/sdk/Client.kt": "d28dbaece577d50133d8b980c9f71b85059291932445e9babfff9f6cd7390fe4",
         "src/main/kotlin/com/thalovant/sdk/Events.kt": "83efd1aab73ec51dad082bd260d99693dcf6471ef6c04f4060f45ac39e8d120a"
       },
       "reason": "carryConversation() and the client's per-session memory, run against the shared conversation vectors.",
@@ -157,7 +157,7 @@
     },
     "home-link": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Client.kt": "acacb37253184db8126504dfdcf0290232c4f5a0d5d257d7ac82d2900f4346a5",
+        "src/main/kotlin/com/thalovant/sdk/Client.kt": "d28dbaece577d50133d8b980c9f71b85059291932445e9babfff9f6cd7390fe4",
         "src/main/kotlin/com/thalovant/sdk/Events.kt": "83efd1aab73ec51dad082bd260d99693dcf6471ef6c04f4060f45ac39e8d120a",
         "src/main/kotlin/com/thalovant/sdk/Home.kt": "18edf6ae26aefa0cbf9c3b2f795c9b4334107c8c8c401c1a3146873626772e61",
         "src/main/kotlin/com/thalovant/sdk/Session.kt": "b95e866e2f837a489944095c7cbdbd08308cba09133dfc3d33b8179cb058b566",
@@ -190,7 +190,7 @@
         "src/test/kotlin/com/thalovant/sdk/IdentityTest.kt": "db11939c25071bd46383a44c0a2c0356765fd74081c48cc6c5c78cdfa9f10908",
         "src/test/kotlin/com/thalovant/sdk/Parity0142Test.kt": "6fe10bc009ec609a6af835a10c73d241b939463383fbb19c86c2268698ace1d0",
         "src/test/kotlin/com/thalovant/sdk/ProtocolsTest.kt": "e38ed5cda9a2354ee016d0ab40293d6e6285c0f49336f4e047afbce38a8e698d",
-        "src/test/kotlin/com/thalovant/sdk/QuestionDeadlineTest.kt": "7bd7925e33b79d72f8a42d5c928356a95f25df76921ae984209ccb35233d5730",
+        "src/test/kotlin/com/thalovant/sdk/QuestionDeadlineTest.kt": "a7d8c51316fbe5fc315920a7e597b1b97b3ef2ae08a3718fb3c1c1c68cf75294",
         "src/test/kotlin/com/thalovant/sdk/ReviewFindingsTest.kt": "d29411cc0414b49dce0e675c7e80934f006f3fbeafa9084e3e2df55379997a1a"
       }
     },
@@ -235,7 +235,7 @@
     },
     "mesh": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Client.kt": "acacb37253184db8126504dfdcf0290232c4f5a0d5d257d7ac82d2900f4346a5",
+        "src/main/kotlin/com/thalovant/sdk/Client.kt": "d28dbaece577d50133d8b980c9f71b85059291932445e9babfff9f6cd7390fe4",
         "src/main/kotlin/com/thalovant/sdk/Events.kt": "83efd1aab73ec51dad082bd260d99693dcf6471ef6c04f4060f45ac39e8d120a",
         "src/main/kotlin/com/thalovant/sdk/Transport.kt": "1d49f3ad2fba2d2a10a18cd9156b40d091dadd931d36ead3d537e2ea56ef314b"
       },
@@ -251,7 +251,7 @@
     },
     "refusal": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Client.kt": "acacb37253184db8126504dfdcf0290232c4f5a0d5d257d7ac82d2900f4346a5",
+        "src/main/kotlin/com/thalovant/sdk/Client.kt": "d28dbaece577d50133d8b980c9f71b85059291932445e9babfff9f6cd7390fe4",
         "src/main/kotlin/com/thalovant/sdk/Errors.kt": "78c94c778bfe50d8e3c5853810d940099bbe9b027035d700c063822ae9092ff2",
         "src/main/kotlin/com/thalovant/sdk/Runtime.kt": "9f756687dda027f31c4f29f24680e4d1fb0eca3d2e56a954117b4d2d86f784f1",
         "src/main/kotlin/com/thalovant/sdk/Session.kt": "b95e866e2f837a489944095c7cbdbd08308cba09133dfc3d33b8179cb058b566"
@@ -259,7 +259,7 @@
       "reason": "failureError() and refusalBelongsToAsk() in Errors.kt, used by ask() in Client.kt, which counts asks, queries and fire-and-forget utterances inside the shared grace window -- recorded once connected and immediately before the publish, and kept when the publish throws. Run against the shared refusal vectors; TransportTest drives denials over the real transport and RuntimeTest covers an ask beside a query and beside a fire-and-forget send. 0.10.0: Errors.kt makes ThalovantApiException.errorCode settable internally for browser-login; failureError and refusalBelongsToAsk are unchanged; re-run against the refusal vectors, results unchanged. 0.11.3: ask() in Client.kt and query() in Runtime.kt throw ThalovantNoReplyException (Errors.kt), a ThalovantTimeoutException, only when the hub finished the request with nothing said; a deadline stays the plain timeout; HubSession in Session.kt keeps its link on it. Every case of no-reply-vectors.json is run by NoReplyVectorsTest, bus and query, and the refusal vectors were re-run unchanged.",
       "status": "required",
       "tests": {
-        "src/test/kotlin/com/thalovant/sdk/NoReplyVectorsTest.kt": "00f34c6d03b2a0b6510aea10da57558cb267b65d13022277da88edc9d160f4cc",
+        "src/test/kotlin/com/thalovant/sdk/NoReplyVectorsTest.kt": "d47407559d9b45b825eac8e39b2058ece2896e5539ae2d1234f3d63d18cd88bd",
         "src/test/kotlin/com/thalovant/sdk/RefusalVectorsTest.kt": "29cfa1696ca39a9ea468815b002645807f601312281f8b0aeafa2f6b3748e6e8",
         "src/test/kotlin/com/thalovant/sdk/RuntimeTest.kt": "1ffbb0d39c7ad5b40281117a29e2985b801b377651cb52c4a5b5db89c90d6f87",
         "src/test/kotlin/com/thalovant/sdk/TransportTest.kt": "dc94236fff358a667c3bf7fb52f9be61692013214362e5a0ef5e74779c8897e1",
@@ -273,7 +273,7 @@
     },
     "runtime": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Client.kt": "acacb37253184db8126504dfdcf0290232c4f5a0d5d257d7ac82d2900f4346a5",
+        "src/main/kotlin/com/thalovant/sdk/Client.kt": "d28dbaece577d50133d8b980c9f71b85059291932445e9babfff9f6cd7390fe4",
         "src/main/kotlin/com/thalovant/sdk/Constants.kt": "fdaf343c8a1d1ee9218deefe962051c97ffc1d42cbbbbe99da71a0bd8e5d4f5a",
         "src/main/kotlin/com/thalovant/sdk/Events.kt": "83efd1aab73ec51dad082bd260d99693dcf6471ef6c04f4060f45ac39e8d120a",
         "src/main/kotlin/com/thalovant/sdk/RequestHelpers.kt": "37fc494dce2963695531a85e05c188eb773ca6706ae34f2a3559981d3268b6f0",
@@ -297,14 +297,14 @@
     },
     "session": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Question.kt": "b1e440f93b5ec8364e75639e6fc33789a07b0fca7b21afa5cb4f91fe0e7a2475",
+        "src/main/kotlin/com/thalovant/sdk/Question.kt": "563c53324dec5892228c035d5137588bff9985b2a4427225bb424a4a9d9c394d",
         "src/main/kotlin/com/thalovant/sdk/Session.kt": "b95e866e2f837a489944095c7cbdbd08308cba09133dfc3d33b8179cb058b566"
       },
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The connected-client factory owns failed connection cleanup; Python performs that dial internally and retains failed retirement before replacement. HubSession.run keeps the link by the same policy as the reference's AsyncHubSession.run, and reply never waits behind a running ask (HomeLinkSessionTest). Reference 6b71813d4c50 (Python #135): one deadline and one recovery window cross the session, the client and the wait for the send lock; a question out of time or given up in line is withdrawn and its link kept (QuestionDeadlineTest).",
       "status": "required",
       "tests": {
         "src/test/kotlin/com/thalovant/sdk/HomeLinkSessionTest.kt": "b5d10523a21ad87b76d4033a8f1a1a6a9e6d1f70cfc0d909ae301d182fccb5b6",
-        "src/test/kotlin/com/thalovant/sdk/QuestionDeadlineTest.kt": "7bd7925e33b79d72f8a42d5c928356a95f25df76921ae984209ccb35233d5730",
+        "src/test/kotlin/com/thalovant/sdk/QuestionDeadlineTest.kt": "a7d8c51316fbe5fc315920a7e597b1b97b3ef2ae08a3718fb3c1c1c68cf75294",
         "src/test/kotlin/com/thalovant/sdk/QuestionOverADroppedLinkTest.kt": "6fb94adc94e68f5bf34fcd074a9dbe7f910e34df1125970a21ee775a37397865",
         "src/test/kotlin/com/thalovant/sdk/QuestionRecoveryTest.kt": "def54bf72857ec5187a38936c83dd2f94747ae5869fb42c91dcbc4fdfb82007d",
         "src/test/kotlin/com/thalovant/sdk/SessionInventoryTest.kt": "5395401fe255ae9d0b6406866ce3d6ca7a2aa758ca5181a8beba7d67cb677dc5"

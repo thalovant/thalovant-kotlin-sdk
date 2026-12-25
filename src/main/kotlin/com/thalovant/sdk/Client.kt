@@ -602,16 +602,15 @@ public class ThalovantClient(
                     }
                     try {
                         admitted.set(true)
-                        val place = SendPlace(question).also { question.place = it }
-                        kotlinx.coroutines.withContext(place) {
+                        kotlinx.coroutines.withContext(question.standInLine()) {
                             transport.emitBus(ThalovantEvents.RECOGNIZER_LOOP_UTTERANCE, utterancePayload(prompt, lang), fullContext)
                         }
                         break
                     } catch (error: ThalovantNotSentException) {
                         admitted.set(false)
-                        question.place = null
                         // Only a send that wrote nothing is tried again.
                         reach(error)
+                        question.stepOut()
                     }
                 }
             }
@@ -662,7 +661,7 @@ public class ThalovantClient(
                     return ThalovantReply(fragments.joinToString(" "), fragments.toList(), failure == null, failure == null,
                         replySessionId, effectiveRequestId, events.toList(), failure, mediaBudget.dropped)
                 }
-            } finally { question.place?.withdraw(); operation.cancel(); subscription.close() }
+            } finally { question.leaveLine(); operation.cancel(); subscription.close() }
         } finally { correlation.close() }
     }
 

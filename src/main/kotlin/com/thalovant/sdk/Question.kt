@@ -71,8 +71,26 @@ internal class QuestionRecovery(private val deadlineNanos: Long, val bounded: Bo
     var heldBack: Boolean = false
 
     /** Its place in line for the connection's send lock, for the attempt at sending that is running. */
-    @Volatile
-    var place: SendPlace? = null
+    private var place: SendPlace? = null
+    private var left = false
+
+    /** Takes a new place in line, for one attempt at sending; none once the caller has stopped waiting. */
+    fun standInLine(): SendPlace = synchronized(this) {
+        if (left) throw CancellationException("The question was given up before it was sent.")
+        SendPlace(this).also { place = it }
+    }
+
+    /** That attempt wrote nothing and a new link is up: the question is in no line now. */
+    fun stepOut(): Unit = synchronized(this) { place = null }
+
+    /** The caller stopped waiting: a question that is not being written never is, and its link is left alone. */
+    fun leaveLine() {
+        val held = synchronized(this) {
+            left = true
+            place
+        }
+        if (held == null) heldBack = true else held.withdraw()
+    }
 
     /** What is left of the timeout, in milliseconds. */
     fun leftMs(): Long = (deadlineNanos - System.nanoTime()) / 1_000_000
