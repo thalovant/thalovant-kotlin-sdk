@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.11.10
+
+Review findings on earlier pull requests that were still true.
+
+- **One recovery window of 6 seconds per question.** When a `HubSession` had waited for its link and the new link died before the question was written, `ThalovantClient.ask()` waited up to 6 seconds more. It now has only what the session left. When the client spends the whole window in vain, the session's next question fails at once instead of waiting again, unless a link came up since that window opened.
+- **A question's `timeoutMs` bounds the whole call on a `HubSession`.** Waiting for the call before it, closing a dead link and the first connect did not count. It now throws `ThalovantTimeoutException` in time; a slow close goes on in the background. A question whose time ends before it is written is not sent. A timeout after that, while waiting for the answer, does not say so: the hub may have run it. A `connect` of your own that ignores cancellation can still hold it.
+- **A question that is still in line behind another message is never written late.** Out of time, past its recovery window or cancelled, it leaves the line, and the link stays up. The same goes for one given up just before it joins the line.
+- **A question that was never sent leaves the link up.** When its time ran out behind another call, or just as the link came back, the session closed a healthy connection, and with it whatever other calls were using it.
+- **`close()` leaves no connection behind.** A question's reconnect that was still queued behind another dial when the client closed made its connection afterwards, and the question could be sent on it. It now makes none. A question ended by `close()` no longer closes a connection a later `connect()` opened.
+- **Redaction sees a URL behind leading control characters.** `\0https://user:pw@host`, or a form feed in front, kept its password in `asJson()`. Characters U+0000 to U+0020 before a URL are now looked past, as URL readers do, and stay in the output.
+- **The MQTT `endpoint` of an identity printed without secrets** loses its `user:password@`, as `default_master` already did.
+- **An identity's port** is the first of `default_port`, `defaultPort`, `port` and `hub_http_port` that is not blank. An empty or null one hid the others, and `defaultPort` and `hub_http_port` came first. **A port that is no number is now refused** with `ThalovantIdentityException`; it was replaced by 5679 without a word.
+- **Redaction cuts `user:password@` and nothing else**, by the same rules as the Python SDK. A tab or line break beside the login stays. `mqtt:///topic@name` and `mqtt:/zoe@host` keep their paths. In `https://user:pw@host\path@x` everything up to the last `@` now goes. `SelectedHubEndpoint.toString()` shows no login. A Windows path such as `C:\Users\zoe@example.com` is no longer cut.
+
+Tests: `QuestionRecoveryTest`, `QuestionDeadlineTest`, `Parity0142Test`.
+
 ## 0.11.9
 
 A send could return as if the hub had it, on a connection the hub was refusing. After an XX handshake (a first contact, or a key the hub has not pinned) the hub answers this client's key with silence or by closing, and the close comes after this side's last handshake message. `connect()` already waited 750 ms for that close. Three paths did not.
@@ -19,10 +35,6 @@ Follows thalovant-python-sdk #134. Evidence: `SentMeansAcceptedTest`.
 - `ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeoutMs` or cancellation still limits the call. The client never repeats the command.
 
 ## 0.11.7
-
-- Automated patch release of the unreleased changes on `main` since v0.11.6.
-
-## 0.11.7 — Unreleased
 
 - **A question waits for a connection that dropped.** When the link was up and went down, `ThalovantClient.ask()` (`Client.kt`, `Question.kt`) waits for it to come back (at most 6 seconds, never past the caller's own timeout) and then sends the question, instead of failing it at once. The same when the link dies before the first byte of the question is written. A question of which any part may have reached the hub is never sent again, so a command cannot run twice. A hub that was never reached, a refused key and a changed hub key still fail at once. Same rule as the Python SDK (thalovant-python-sdk #130) and the Thalovant Mini. Tests: `src/test/kotlin/com/thalovant/sdk/QuestionOverADroppedLinkTest.kt`.
 

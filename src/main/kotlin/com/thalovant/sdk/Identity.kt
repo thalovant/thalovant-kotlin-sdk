@@ -25,7 +25,8 @@ public class MqttBrokerCredentials internal constructor(
     public val tls: Boolean,
 ) {
     public fun asJson(includeSecrets: Boolean = false): JsonObject = buildJsonObject {
-        put("endpoint", endpoint)
+        // As default_master: a broker address can carry user:pass@ too.
+        put("endpoint", if (includeSecrets) endpoint else redactEndpointCredentials(endpoint))
         put("tls", tls)
         if (includeSecrets) {
             put("username", username)
@@ -88,10 +89,7 @@ public class ThalovantIdentity(input: JsonObject) {
         "master",
     ).trimEnd('/')
     public val siteId: String = requiredString(input, "site_id", "siteId", "site_id", "site")
-    public val defaultPort: Int = positiveIntValue(
-        input.firstElement("defaultPort", "default_port", "hub_http_port", "port"),
-        5679,
-    )
+    public val defaultPort: Int = portOf(input)
     public val defaultPath: String = normalizePath(
         input.optionalString("defaultPath", "default_path", "hub_http_path", "path", "uri_path"),
     )

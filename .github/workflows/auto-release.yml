@@ -112,8 +112,15 @@ jobs:
               header = "# Changelog\n"
               if not source.startswith(header):
                   raise SystemExit(f"{path} does not start with the expected header")
-              entry = f"\n## {version}\n\n- Automated patch release of the unreleased changes on `main` since {previous}.\n"
-              open(path, "w", encoding="utf-8").write(header + entry + source[len(header):])
+              body = source[len(header):]
+              # A first heading that says "Unreleased", with or without a version,
+              # holds this release's notes: it takes the version's name.
+              waiting = re.match(r"\s*## (?:\S+ [—–-] )?\[?Unreleased\]?[ \t]*\n", body, re.IGNORECASE)
+              if waiting:
+                  entry, body = f"\n## {version}\n", body[waiting.end():]
+              else:
+                  entry = f"\n## {version}\n\n- Automated patch release of the unreleased changes on `main` since {previous}.\n"
+              open(path, "w", encoding="utf-8").write(header + entry + body)
 
           def write_output(values):
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:

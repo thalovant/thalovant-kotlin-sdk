@@ -113,6 +113,13 @@ class SessionInventoryTest {
         val call=async {session.emit("event")};entered.await();val close=async {session.close()}
         yield();assertFalse(close.isCompleted);release.complete(Unit);call.await();close.await();assertEquals(1,fake.closes)
     }
+    @Test fun `a close that failed is tried again by the next one`() = runBlocking {
+        val fake=SessionTransport();val session=HubSession(connect={client(fake).also {it.connect()}},warm=false)
+        session.emit("event");fake.closeError=java.io.IOException("disconnect unconfirmed")
+        assertFailsWith<java.io.IOException> {session.close()};assertEquals(1,fake.closes)
+        fake.closeError=null
+        session.close();assertEquals(2,fake.closes);assertFalse(fake.connected)
+    }
     @Test fun `unattended attempts back off but foreground calls do not`() = runBlocking {
         var now=100.0;var attempts=0
         val session=HubSession(connect={attempts++;throw ThalovantConnectionException("offline")},clock={now},warm=false)

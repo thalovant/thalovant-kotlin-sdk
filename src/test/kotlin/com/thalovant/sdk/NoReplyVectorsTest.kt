@@ -171,6 +171,8 @@ class NoReplyVectorsTest {
             val error = assertFailsWith<ThalovantTimeoutException> { session.ask("hi", timeoutMs = SILENT_MS) }
             assertEquals(ThalovantTimeoutException::class, error::class)
             assertFalse(session.held)
+            // The question's time is over, so the link is closed beside it.
+            kotlinx.coroutines.withTimeoutOrNull(5_000) { while (hub.disconnects == 0) kotlinx.coroutines.delay(5) }
             assertEquals(1, hub.disconnects)
         } finally {
             session.close()
