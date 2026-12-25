@@ -1,5 +1,15 @@
 # Maintenance Report
 
+## 2026-12-25 - 0.12.0: a kept hub session id
+
+Why: CodeRabbit asked for it on #64, and the review sweep of 0.11.10 had only written it down as open. It ports `hub_session_id` of Python 0.14.0 (thalovant-python-sdk `docs/lasting-session-id-porting.md`).
+
+Changed: `Transport.kt` (`hubSessionId`, `helloMessage`, `emitBus`), `Client.kt` (a second constructor, `defaultSessionId`), `Runtime.kt` (`sendCode`), `Events.kt` (`checkedHubSessionId`), the new `HubSessionIdTest.kt`, the version, `README.md`, `CHANGELOG.md`, `AUDIT.md`, `SUGGESTIONS.md`, `QUICK_FACTS.md`, the evidence hashes in `contracts/sdk-parity.json`. The option is a constructor of its own on both classes, so the existing JVM signatures stay. As in Python, `query()` still takes a new session for each query, and an `ask()` that names no session does not continue an earlier conversation. With it, a small gap of 0.11.10: a question given up between `standInLine` and the wait for the send queue (`Question.kt`).
+
+Verification: `HubSessionIdTest` (6 tests) and `QuestionDeadlineTest` pass on JVM 17 against the in-process hub; the full suite runs in CI on JVM 17 and 21. The fake hub does not route by name, so the tests check the name the client gives and that a later message arrives, not a real hub's delivery. Not tried against a real hub or on a phone.
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: implementation, tests and these notes. Oversight: task set by the owner; CI and automated review on the pull request; no line-by-line human review.
+
 ## 2026-12-25 - Review findings on merged pull requests
 
 Before: 9 automated review comments on #66, #67, #69, #71 and #72 had no answer. Each was checked against `main` (7bea05a). Seven were still true and are fixed here, one is about a digest record that later changes replaced, and one is kept because every SDK does the same (a question with a timeout under about 260 ms does not wait for a dropped link). The last rules of the Python reference (thalovant-python-sdk #135, `docs/question-deadlines-porting.md`) are ported with them: a question's timeout over the whole session call, the time asked again under the send queue, newer proof of a link, bounded closes, redaction and the identity's port.

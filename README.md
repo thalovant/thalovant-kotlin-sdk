@@ -32,7 +32,7 @@ Full documentation: <https://docs.thalovant.com/developers/sdks/kotlin/>
 
 ```kotlin
 dependencies {
-    implementation("com.thalovant:thalovant-sdk:0.11.10")
+    implementation("com.thalovant:thalovant-sdk:0.12.0")
 }
 ```
 
@@ -76,6 +76,31 @@ or a command that only acts. `ask()` and `query()` then throw
 `ThalovantNoReplyException`, a subtype of `ThalovantTimeoutException`, and a
 `HubSession` keeps its link. A plain `ThalovantTimeoutException` means the hub
 never said it finished.
+
+### Reminders after a reconnect
+
+A hub sends what it has to say later, such as a reminder, to the connection that
+asked for it, by that connection's name. The name holds the user agent and a
+session id, and by default every connection takes a new id, so after a reconnect
+the reminder has nowhere to go. An app that stays on one hub gives its own:
+
+```kotlin
+val client = ThalovantClient(identity, userAgent = "kitchen-speaker", hubSessionId = savedId)
+```
+
+- Make the id once, for example `"kitchen-" + UUID.randomUUID()`, and save it. It
+  is 1 to 128 ASCII letters, digits, dots, hyphens or underscores, not `default`.
+- Set `userAgent` too. The default one carries the SDK version, so the next
+  upgrade would change the name.
+- Give it to one running client only: the hub renames a second connection that
+  asks for a name in use. For the same reason, a client that is back within about
+  a minute of a link that died silently may not get its reminders until the
+  connection after that.
+- What falls due while the client is not connected is dropped.
+- Treat the id like the identity file. Someone with the same credentials who
+  knows it can receive what is sent to it.
+
+### What a send tells you
 
 `emit()`, `sendUtterance()` and the client's other `suspend` calls that wait for
 no answer return once the hub is known to hold the connection, or when you call

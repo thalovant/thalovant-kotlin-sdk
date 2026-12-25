@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0
+
+- **A reminder can reach a client again after it reconnects.** A hub sends what it has to say later to the connection that asked, by name, and that name held a session id that was new on every connection. `ThalovantClient(identity, hubSessionId = savedId)` keeps yours, and so does `HiveMindWssTransport`. A message that names no session of its own uses it too, `ask()` included. Without it nothing changes. Set a fixed `userAgent` as well; the README says why, and what this does not cover. Same option as thalovant-python-sdk 0.14.0. Test: `HubSessionIdTest`.
+- **A question cancelled in the moment between taking its place in line and waiting there leaves the link up.** `HubSession` closed a healthy connection then, though nothing had been written.
+
 ## 0.11.10
 
 Review findings on earlier pull requests that were still true.

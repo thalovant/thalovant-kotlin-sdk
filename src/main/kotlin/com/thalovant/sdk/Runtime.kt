@@ -151,7 +151,7 @@ public suspend fun ThalovantClient.sendCode(
     val merged = mergeRuntimeContext(context, buildJsonObject { put("input", input) })
     emit(ThalovantEvents.RECOGNIZER_LOOP_UTTERANCE,
         JsonObject(utterancePayload(code, lang) + ("input" to input)),
-        contextWithCorrelation(merged, sessionId ?: newSessionId(), identity.siteId, lang, requestId ?: newRequestId()))
+        contextWithCorrelation(merged, sessionId ?: defaultSessionId(), identity.siteId, lang, requestId ?: newRequestId()))
 }
 
 /**

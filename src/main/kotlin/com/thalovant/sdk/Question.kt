@@ -74,10 +74,14 @@ internal class QuestionRecovery(private val deadlineNanos: Long, val bounded: Bo
     private var place: SendPlace? = null
     private var left = false
 
-    /** Takes a new place in line, for one attempt at sending; none once the caller has stopped waiting. */
-    fun standInLine(): SendPlace = synchronized(this) {
+    /**
+     * Takes a new place in line, for one attempt at sending; none once the
+     * caller has stopped waiting. [gated] when the transport asks the place
+     * before it writes, as this SDK's own does.
+     */
+    fun standInLine(gated: Boolean = false): SendPlace = synchronized(this) {
         if (left) throw CancellationException("The question was given up before it was sent.")
-        SendPlace(this).also { place = it }
+        SendPlace(this, gated).also { place = it }
     }
 
     /** That attempt wrote nothing and a new link is up: the question is in no line now. */
@@ -111,10 +115,9 @@ internal class QuestionRecovery(private val deadlineNanos: Long, val bounded: Bo
  * message that is not sent would leave a hole in the session's nonces. A
  * context element, so that a transport of the caller's own keeps its signatures.
  */
-internal class SendPlace(private val question: QuestionRecovery) : AbstractCoroutineContextElement(SendPlace) {
+internal class SendPlace(private val question: QuestionRecovery, private var waiting: Boolean = false) : AbstractCoroutineContextElement(SendPlace) {
     companion object Key : CoroutineContext.Key<SendPlace>
 
-    private var waiting = false
     private var begun = false
     private var withdrawn = false
 

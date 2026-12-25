@@ -27,8 +27,37 @@ public class ThalovantClient(
     userAgent: String = DEFAULT_USER_AGENT,
     noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
 ) {
+    /**
+     * A client that keeps one session id on the hub, so that what the hub says
+     * later, such as a reminder, still arrives after a reconnect.
+     *
+     * [hubSessionId] is 1 to 128 ASCII letters, digits, dots, hyphens or
+     * underscores, and not `default`; anything else throws
+     * [IllegalArgumentException]. Make it once and save it, and set a
+     * [userAgent] that never changes: the hub's name for a connection holds
+     * both, and the default user agent carries the SDK version. Give an id to
+     * one running client only, and treat it like the identity file. A transport
+     * you build yourself takes the id itself.
+     */
+    public constructor(
+        identity: ThalovantIdentity,
+        protocol: HubProtocol? = null,
+        replySettleMs: Long = 250,
+        emptyReplyWaitMs: Long = 5000,
+        userAgent: String = DEFAULT_USER_AGENT,
+        noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
+        hubSessionId: String,
+    ) : this(
+        identity,
+        transportForProtocol(identity, protocol ?: defaultRuntimeProtocol(identity), userAgent, noiseStore, hubSessionId),
+        null, replySettleMs, emptyReplyWaitMs, userAgent, noiseStore,
+    )
+
     internal val transport: HiveMindRuntimeTransport =
         transport ?: transportForProtocol(identity, protocol ?: defaultRuntimeProtocol(identity), userAgent, noiseStore)
+
+    /** The session of a message that is given none: the kept one, or a new one each time. */
+    internal fun defaultSessionId(): String = (transport as? HiveMindWssTransport)?.hubSessionId ?: newSessionId()
 
     @Volatile
     private var connected = false
@@ -246,7 +275,7 @@ public class ThalovantClient(
             utterancePayload(prompt, lang),
             contextWithCorrelation(
                 context,
-                sessionId = sessionId ?: newSessionId(),
+                sessionId = sessionId ?: defaultSessionId(),
                 siteId = identity.siteId,
                 lang = lang,
                 requestId = requestId ?: newRequestId(),
@@ -460,8 +489,9 @@ public class ThalovantClient(
         val effectiveRequestId = requestId ?: newRequestId()
         val correlation = reserveRuntimeId(effectiveRequestId, query = false)
         try {
-            val effectiveSessionId = sessionId ?: newSessionId()
-            val continued = continueConversation(context, effectiveSessionId)
+            val effectiveSessionId = sessionId ?: defaultSessionId()
+            // Only a conversation the caller names goes on; the kept hub session is not one.
+            val continued = continueConversation(context, sessionId ?: newSessionId())
             val fullContext = contextWithCorrelation(continued, effectiveSessionId, identity.siteId, lang, effectiveRequestId)
             val lock = Any()
             val fragments = mutableListOf<String>()
@@ -602,7 +632,7 @@ public class ThalovantClient(
                     }
                     try {
                         admitted.set(true)
-                        kotlinx.coroutines.withContext(question.standInLine()) {
+                        kotlinx.coroutines.withContext(question.standInLine(gated = transport is HiveMindWssTransport)) {
                             transport.emitBus(ThalovantEvents.RECOGNIZER_LOOP_UTTERANCE, utterancePayload(prompt, lang), fullContext)
                         }
                         break
@@ -743,6 +773,7 @@ private fun transportForProtocol(
     protocol: HubProtocol,
     userAgent: String,
     noiseStore: HiveMindNoiseStore,
+    hubSessionId: String? = null,
 ): HiveMindRuntimeTransport = when (protocol) {
     HubProtocol.WSS -> {
         if (identity.endpointFor(HubProtocol.WSS) == null) {
@@ -750,7 +781,8 @@ private fun transportForProtocol(
                 "WSS is enabled, but the identity does not include a WSS endpoint.",
             )
         }
-        HiveMindWssTransport(identity, userAgent, noiseStore = noiseStore)
+        if (hubSessionId == null) HiveMindWssTransport(identity, userAgent, noiseStore = noiseStore)
+        else HiveMindWssTransport(identity, userAgent, noiseStore = noiseStore, hubSessionId = hubSessionId)
     }
     HubProtocol.HTTPS -> throw ThalovantUnsupportedProtocolException(
         "The HTTPS long-poll transport is not supported by thalovant-kotlin-sdk. Use wss.",
