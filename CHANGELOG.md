@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.9
+
+A send could return as if the hub had it, on a connection the hub was refusing. After an XX handshake (a first contact, or a key the hub has not pinned) the hub answers this client's key with silence or by closing, and the close comes after this side's last handshake message. `connect()` already waited 750 ms for that close. Three paths did not.
+
+- **A send while another call is redialling.** Once a client had been connected, a send made during a redial saw the new handshake finished and returned before the hub had answered. `emit`, `sendUtterance`, `reply`, `sendAction`, `sendCode`, `propagate`, `escalate`, `broadcast`, the conversation forms, `HiveMindWssTransport.emitBus` and `sendHiveFrame` now write the frame once and wait for the hub's answer: a KK handshake, a frame from the hub, or the link still open 750 ms after the handshake. A refusal is thrown as `ThalovantClientKeyRejectedException` (or `ThalovantIdentityException`), any other end of the link as `ThalovantConnectionException`. `connect()`, `connectWithInfo()` and `healthcheck()` wait for the running dial instead of reporting it ready.
+- **`acceptanceWindowMs = 0`, or less than the default.** `connect()` still returns early, as asked. The first send and the health checks now wait for the rest of the 750 ms.
+- **A refusal without a close status was reported as a lost connection.** A hub that aborts a handshake closes this way. OkHttp throws when a 1005 is answered with a 1005, so the refusal became `ThalovantConnectionException("HiveMind WSS connection failed.")`, and `HubSession.run()` retried it for ever. It is now the refusal it is, during the handshake (where a refused KK is then followed by XX) and after it.
+
+What you will notice: a first send on an XX link can take up to 750 ms when `connect()` did not wait for it; a send can now throw where it used to return; `ask()` on a refused link fails at once instead of at its deadline; `doctor()` gives the refusal as the connect check's `detail`. Calling `close()` while a send waits ends that send without an error.
+
+Not covered: `HiveMindWssTransport.sendHiveMessage` is not a `suspend` function and still returns once the frame is written. A refusal later than 750 ms after the handshake is not seen by the send. A send that returns means the hub held the connection, not that it acted on the message.
+
+Follows thalovant-python-sdk #134. Evidence: `SentMeansAcceptedTest`.
+
 ## 0.11.8
 
 - `ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeoutMs` or cancellation still limits the call. The client never repeats the command.
