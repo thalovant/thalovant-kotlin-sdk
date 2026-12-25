@@ -1,5 +1,13 @@
 # Maintenance Report
 
+## 2026-12-24 - 0.11.9: a send that returns means the hub holds the session
+
+Changed: `Transport.kt` (one `Link` per connection holds its verdict; `sendHiveFrame` waits for it; the hub's close is read in `onClosing`), `Client.kt`, `Runtime.kt` (`healthcheck`, `doctor`), `Session.kt` (a link the session drops is not the caller closing it), `FakeHub.kt`, the new `SentMeansAcceptedTest.kt`, the version, `README.md`, `FAQ.md`, `AUDIT.md`, `CHANGELOG.md`, `SUGGESTIONS.md`, `QUICK_FACTS.md`, and `contracts/sdk-parity.json` (Python reference `afabee10879a`, thalovant-python-sdk #134, and the evidence hashes).
+
+Verification: `SentMeansAcceptedTest`: its first 21 tests were run on the previous sources, where 18 fail; with the fix all pass. Two more came from review of the pull request (a wait given up as the window ends, a health check on a link still dialling); both failed on the pull request's first version and pass now. The transport and link-keeping suites pass with it on JVM 17; the full suite runs in CI on 17 and 21. `check-sdk-parity.py --consumer thalovant-kotlin-sdk` passes against Python `main` and against #134. Nothing was run against a real hub or on a phone.
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: re-review of every send path against the Python fix, implementation, tests and these notes. Oversight: task set by the owner; CI on the PR; no line-by-line human review before merge.
+
 ## 2026-12-17: records Python reference 3518b4993cd9
 
 Changed: `contracts/sdk-parity.json` only. In the Python SDK a connection attempt no longer holds the session's lock, so a redial that hangs blocks neither later questions nor `close()` (thalovant-python-sdk #131). Read, not reproduced: `warm`, `connect` and `run` hold `busy` across `ensure`, and `call` and `close` take `busy.withLock` with no bound (`Session.kt`). No code change in this entry; it is listed for a follow-up.

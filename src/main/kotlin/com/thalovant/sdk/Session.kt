@@ -198,14 +198,16 @@ public class HubSession(connect: suspend () -> ThalovantClient,
         ThalovantSubscription { synchronized(lock) { listener.bound?.close(); listeners.remove(listener) }; Unit }
     }
     // Failed disconnects can retain a live transport: retry cleanup before replacement.
-    private suspend fun cleanup() { retired?.let { it.close(); retired=null } }
-    private suspend fun drop() {
+    // Only the session's own close() is the caller hanging up; any other drop
+    // fails a reply still waiting for the hub's verdict on that link.
+    private suspend fun cleanup(byCaller: Boolean = false) { retired?.let { if (byCaller) it.close() else it.drop(); retired=null } }
+    private suspend fun drop(byCaller: Boolean = false) {
         synchronized(lock) {
             if (client != null) { retired=client; client=null }
             for (listener in listeners) { listener.bound?.close(); listener.bound=null }
         }
         linkUp.value = false
-        cleanup()
+        cleanup(byCaller)
     }
     private suspend fun ensure(): ThalovantClient {
         synchronized(lock) { check(!closed) { "Hub session is closed" }; client?.let { return it } }
@@ -463,7 +465,7 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     public suspend fun close() {
         synchronized(lock) { closed=true }
         closing.complete(Unit)
-        try { busy.withLock { drop();synchronized(lock) { listeners.clear() } } }
+        try { busy.withLock { drop(byCaller = true);synchronized(lock) { listeners.clear() } } }
         finally { scope.cancel() }
     }
 

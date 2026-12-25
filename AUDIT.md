@@ -1,5 +1,12 @@
 # Audit
 
+## 2026-12-24 - Fixed in 0.11.9: a send reported as done on a connection the hub refused
+
+- **Where.** `ThalovantClient.connect()` returned at once when the transport said connected and handshaken, which is also true while another call's redial is still inside its 750 ms window (`Client.kt`). `HiveMindWssTransport.sendHiveFrame()` returned once the frame was written (`Transport.kt`), so with `acceptanceWindowMs = 0` nothing ever read the refusal.
+- **Close without a status.** `SocketListener.onClosing` answered the hub with the code it had received. For 1005 OkHttp's `close()` throws, and the refusal came out as "HiveMind WSS connection failed.". No test covered it, because the fake hub could not send a close without a status; it can now (`FakeHub.refusalCode = 1005`).
+- **Test.** `SentMeansAcceptedTest`: the hub reads the HELLO and the event, then closes.
+- **Open.** `sendHiveMessage()` cannot wait (it is not `suspend`). If OkHttp's writer hits a reset socket before its reader has read the hub's close frame, the code is lost and the send fails with `ThalovantConnectionException` rather than the refusal; it still fails. With `acceptanceWindowMs = 0`, `HubSession.run()` counts a refused link as up and then dropped, so it redials at once; keep the default window for a kept link.
+
 
 ## 2026-12-17 - Fixed: a question was lost to a short disconnect; open: one written to a dying link
 

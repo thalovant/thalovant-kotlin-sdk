@@ -1,5 +1,11 @@
 # Suggestions: thalovant-kotlin-sdk
 
+## Give `sendHiveMessage` a way to say the hub refused
+
+- **Problem:** `HiveMindWssTransport.sendHiveMessage()` (`Transport.kt`) is public and not `suspend`, so it returns once the frame is written and cannot wait for the hub's verdict. After a `connect()` with the default window that is enough; during another call's dial it is not.
+- **Proposal:** deprecate it in favour of `sendHiveFrame()`, and make it internal in the next minor release.
+- **Impact:** low. The SDK itself only uses it for the HELLO.
+
 ## Decide what `browserLogin()` does on Android
 
 - **Problem:** browser sign-in is for a JVM on a desktop or a server. On Android, `interactiveLogin()` already picks a device login (no `DISPLAY`), and the platform opener does nothing (`openInPlatformBrowser`, `src/main/kotlin/com/thalovant/sdk/BrowserLogin.kt`). A forced `browserLogin()` still binds `127.0.0.1` and waits for a browser nobody opened, unless the caller passes an `opener`. The porting brief says not to advertise it there, so the README says it is not supported, but the code does not refuse it.

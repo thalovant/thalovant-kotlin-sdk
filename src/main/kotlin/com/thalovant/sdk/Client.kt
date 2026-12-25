@@ -44,20 +44,43 @@ public class ThalovantClient(
     /** How many times [close] has been called; a change ends a question's wait. */
     private val closes = java.util.concurrent.atomic.AtomicLong()
 
+    /**
+     * Connects, and returns once the hub is known to hold the session. While
+     * another call is still dialling, this waits for that dial's outcome.
+     */
     public suspend fun connect(timeoutMs: Long = 6000) {
+        if ((transport as? HiveMindWssTransport)?.accepted == false) dial(timeoutMs) else openLink(timeoutMs)
+    }
+
+    /**
+     * A link to write on. It may still be waiting for the hub's verdict: the
+     * send that follows waits for it, after its frame is written.
+     */
+    internal suspend fun openLink(timeoutMs: Long = 6000) {
         if (connected && transport.connected && transport.handshakeComplete) {
             linkProven = true
             return
         }
+        dial(timeoutMs)
+    }
+
+    /** One attempt at a link, or the outcome of the one already running. */
+    private suspend fun dial(timeoutMs: Long) {
         transport.connect(timeoutMs)
         connected = true
         linkProven = true
     }
 
-    public suspend fun close() {
+    public suspend fun close(): Unit = hangUp(byCaller = true)
+
+    /** Closes the link its session gave up on: a send still waiting for the hub's verdict fails. */
+    internal suspend fun drop(): Unit = hangUp(byCaller = false)
+
+    private suspend fun hangUp(byCaller: Boolean) {
         closes.incrementAndGet()
         linkProven = false
-        transport.disconnect()
+        val wss = transport as? HiveMindWssTransport
+        if (wss != null) wss.hangUp(byCaller) else transport.disconnect()
         connected = false
     }
 
@@ -150,14 +173,18 @@ public class ThalovantClient(
         handler(event)
     }
 
-    /** Emits a raw bus event to the hub. */
+    /**
+     * Emits a raw bus event to the hub, and returns once the hub is known to
+     * hold the session it went out on; see [HiveMindWssTransport.sendHiveFrame].
+     * That the hub acted on the event is not something this can say.
+     */
     public suspend fun emit(
         eventType: String,
         data: JsonObject = EMPTY_JSON_OBJECT,
         context: JsonObject = EMPTY_JSON_OBJECT,
     ) {
         if (eventType != ThalovantEvents.RECOGNIZER_LOOP_UTTERANCE) {
-            connect()
+            openLink()
             transport.emitBus(eventType, data, context)
             return
         }
@@ -175,7 +202,7 @@ public class ThalovantClient(
         // the hub already holds the frame, and the hub refuses what it holds.
         // A record that need not have been there costs an ask its deadline; a
         // missing one ends a question the hub never refused.
-        connect()
+        openLink()
         recordUntrackedSend()
         transport.emitBus(eventType, data, context)
     }
@@ -309,7 +336,7 @@ public class ThalovantClient(
     private suspend fun sendHive(kind: String, eventType: String, data: JsonObject, context: JsonObject) {
         val type = eventType.trim()
         require(type.isNotEmpty()) { "A hive frame needs a non-empty event type." }
-        connect(12000)
+        openLink(12000)
         transport.sendHiveFrame(buildJsonObject {
             put("msg_type", kind)
             put("payload", buildJsonObject {
@@ -546,7 +573,7 @@ public class ThalovantClient(
                 suspend fun reach(cause: Exception) {
                     if (!questionWorthWaitingFor(cause) || stopped()) throw cause
                     val window = wait ?: QuestionWait(started + timeoutMs * 1_000_000).also { wait = it }
-                    window.until(cause, stopped, { linkProven = false }) { budget -> connect(budget) }
+                    window.until(cause, stopped, { linkProven = false }) { budget -> openLink(budget) }
                     if (stopped()) {
                         // close() ran while the attempt was connecting.
                         close()
@@ -556,7 +583,7 @@ public class ThalovantClient(
                 val connectBudget = remaining()
                 if (connectBudget <= 0) throw ThalovantTimeoutException("Request budget expired before connecting.")
                 try {
-                    connect(connectBudget)
+                    openLink(connectBudget)
                 } catch (error: ThalovantException) {
                     if (!proven) throw error
                     reach(error)

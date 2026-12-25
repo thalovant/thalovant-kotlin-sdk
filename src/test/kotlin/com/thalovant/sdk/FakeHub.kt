@@ -28,12 +28,14 @@ import okio.ByteString
  * Every connection is counted in [attempts], and every pattern a client chose
  * in [patternsChosen]. Like hivemind-core, the hub pins a client's static key
  * on first contact, offers KK once it has one (and [offerKk] allows), and
- * closes -- with [refusalCode], since OkHttp will not send a close without a
- * status -- on a handshake message that does not authenticate or a client key
+ * closes -- with [refusalCode], 1005 for a close with no status -- on a
+ * handshake message that does not authenticate or a client key
  * that is not the pinned one. [password] and [serverKey] can change under a
  * client, as a hub's do. [refuseNext] makes the next connections complete the
  * handshake and then close, which is how a hub refuses a client it has not
- * admitted; [upgradeStatus] answers the upgrade itself with an HTTP status.
+ * admitted; [refusalReads] and [refusalDelayMs] put that close where a real
+ * network puts it, after the client has written. [upgradeStatus] answers the
+ * upgrade itself with an HTTP status.
  */
 internal class FakeHub : AutoCloseable {
     private var server = MockWebServer()
@@ -90,8 +92,38 @@ internal class FakeHub : AutoCloseable {
     /** How many of the next connections to refuse right after the handshake. */
     val refuseNext = AtomicInteger()
 
+    /** The code a refusal closes with; 1005 sends a close frame that carries no status. */
     @Volatile
     var refusalCode: Int = 1000
+
+    /** Turn the access key away: close as soon as the socket is open, before any handshake frame. */
+    @Volatile
+    var refuseAccessKey: Boolean = false
+
+    /** How long the hub takes to open the handshake once the socket is up. */
+    @Volatile
+    var handshakeDelayMs: Long = 0
+
+    /** How many of the client's encrypted frames a refusing hub reads, unanswered, before it closes. */
+    @Volatile
+    var refusalReads: Int = 1
+
+    /** How long a refusing hub then waits before it closes. */
+    @Volatile
+    var refusalDelayMs: Long = 0
+
+    /** What the refused connections had sent when the hub closed them, decrypted. */
+    val refusedFrames = LinkedBlockingQueue<JsonObject>()
+
+    /** Closes the way a hub does. OkHttp's own `close` cannot leave the status out; its writer can. */
+    private fun refuse(webSocket: WebSocket) {
+        if (refusalCode != 1005) {
+            webSocket.close(refusalCode, null)
+            return
+        }
+        val writer = webSocket.javaClass.getDeclaredField("writer").also { it.isAccessible = true }.get(webSocket)
+        writer.javaClass.getMethod("writeClose", Int::class.javaPrimitiveType, ByteString::class.java).invoke(writer, 0, null)
+    }
 
     @Volatile
     var upgradeStatus: Int? = null
@@ -172,9 +204,16 @@ internal class FakeHub : AutoCloseable {
     private fun connection(refuse: Boolean) = object : WebSocketListener() {
         private var exchange: NoiseHandshake? = null
         private var session: Session? = null
+        private var read = 0
         private val offered = offer(offerKk && clientPin != null)
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
+            if (refuseAccessKey) {
+                // MockWebServer gives the socket its writer only after this callback.
+                kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(50); refuse(webSocket) }
+                return
+            }
+            if (handshakeDelayMs > 0) Thread.sleep(handshakeDelayMs)
             webSocket.send(hiveMessage("hello", hello).toString())
             webSocket.send(hiveMessage("shake", offered).toString())
         }
@@ -196,7 +235,7 @@ internal class FakeHub : AutoCloseable {
             } catch (_: org.bouncycastle.crypto.InvalidCipherTextException) {
                 // Not sealed with this password, or not to this hub's key: the
                 // hub cannot read it, and says so the only way it does.
-                webSocket.close(refusalCode, null)
+                refuse(webSocket)
                 return
             }
             if (!state.finished) {
@@ -206,7 +245,7 @@ internal class FakeHub : AutoCloseable {
                 val key = state.remoteStatic!!
                 val pinned = clientPin
                 if (pinned != null && !pinned.contentEquals(key)) {
-                    webSocket.close(refusalCode, null)
+                    refuse(webSocket)
                     return
                 }
                 clientPin = key
@@ -218,11 +257,17 @@ internal class FakeHub : AutoCloseable {
             // The client's first encrypted frame is its HELLO. A refusing hub
             // has read the client's static key by now and hangs up.
             if (refuse) {
+                session?.let { refused ->
+                    refused.receive(bytes.toByteArray())
+                    refused.received.poll()?.let { refusedFrames.add(it) }
+                }
+                if (++read != refusalReads) return
+                if (refusalDelayMs > 0) Thread.sleep(refusalDelayMs)
                 if (speakBeforeClosing) {
                     val binary = speakBinary
                     if (binary != null) session?.sendBinary(binary) else session?.sendBus("hub.ready")
                 }
-                webSocket.close(refusalCode, null)
+                refuse(webSocket)
                 return
             }
             session?.receive(bytes.toByteArray())

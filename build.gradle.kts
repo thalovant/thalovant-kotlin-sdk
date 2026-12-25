@@ -11,7 +11,7 @@ plugins {
 }
 
 group = "com.thalovant"
-version = "0.11.8"
+version = "0.11.9"
 
 repositories {
     mavenCentral()

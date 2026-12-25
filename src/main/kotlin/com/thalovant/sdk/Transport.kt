@@ -7,8 +7,11 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -73,7 +76,11 @@ public class HiveMindWssTransport(
      * Paid once per connection and only when the hub is happy -- a refusal
      * ends the wait early. A refusal slower than this is not misreported,
      * only noticed on the next probe, which is where it was noticed before.
-     * Zero restores the old behaviour.
+     *
+     * This is [connect]'s wait only. With zero, or a window shorter than the
+     * default, [connect] returns before the hub's answer is known, and the
+     * first send waits for the rest of the default window instead: see
+     * [sendHiveFrame].
      */
     private val acceptanceWindowMs: Long = DEFAULT_ACCEPTANCE_WINDOW_MS,
 ) : HiveMindRuntimeTransport {
@@ -119,6 +126,23 @@ public class HiveMindWssTransport(
         binaryListeners.add(listener)
         return ThalovantSubscription { binaryListeners.remove(listener) }
     }
+
+    /**
+     * Sends one frame, and returns once the hub is known to hold the session
+     * it went out on.
+     *
+     * The frame is written at once. If the hub has not accepted this
+     * connection yet -- another call is still dialling it, or [connect] was
+     * told not to wait -- this then waits for the first of: a frame from the
+     * hub, the link still open [DEFAULT_ACCEPTANCE_WINDOW_MS] after the
+     * handshake, or the link's end. A KK handshake is an acceptance already.
+     *
+     * Throws what the hub's refusal says ([ThalovantClientKeyRejectedException]
+     * after XX, [ThalovantIdentityException] otherwise), and
+     * [ThalovantConnectionException] when the link ended for another reason.
+     * [disconnect] ends the wait without an error, unless the hub had refused
+     * before it. The frame is never written twice.
+     */
     override suspend fun sendHiveFrame(message: JsonObject) {
         val caller = kotlinx.coroutines.currentCoroutineContext()
         // Waiting behind another frame can be cancelled: a message still
@@ -126,7 +150,10 @@ public class HiveMindWssTransport(
         // no close, no error recorded against it. Once its turn has come the
         // write is not: half a frame, or a nonce spent and never sent, would
         // break the Noise stream for every frame after it.
-        sendQueue.withLock { sendHiveMessageChecked(message, true) { caller.ensureActive() } }
+        val sentOn = sendQueue.withLock { sendHiveMessageChecked(message, true) { caller.ensureActive() } }
+        // The link of the write, not whichever is current by now: a close, a
+        // disconnect or a redial may have moved the transport on already.
+        settle(sentOn)
     }
 
     /** The turn of each application frame; see [sendHiveFrame]. */
@@ -165,34 +192,71 @@ public class HiveMindWssTransport(
     private var handshake = CompletableDeferred<Unit>()
 
     /**
-     * Completed with the reason this connection ended, if it ended.
-     *
-     * Separate from [handshake] because the case that matters is a close
-     * arriving *after* the handshake succeeded -- which is how a hub says it
-     * did not accept this client's static key, and which [handshake] can no
-     * longer report, having already been completed.
+     * What is known of one connection: whether the hub kept it, and why it
+     * ended. A redial makes a new one, so a call still waiting on an earlier
+     * connection reads that one's verdict and never a later one's. Changed
+     * under [sendLock].
      */
-    private var ended = CompletableDeferred<Throwable>()
+    private class Link {
+        /**
+         * Completed with the reason this connection ended, if it ended.
+         *
+         * Separate from [handshake] because the case that matters is a close
+         * arriving *after* the handshake succeeded -- which is how a hub says
+         * it did not accept this client's static key, and which [handshake]
+         * can no longer report, having already been completed.
+         */
+        val ended = CompletableDeferred<Throwable>()
 
-    /**
-     * Whether the hub has said anything through the authenticated session.
-     *
-     * A close is only read as a refusal while nothing has come back. A
-     * session that has carried a frame was plainly accepted, and its later
-     * close is an ordinary disconnection -- a hub restarting, a phone losing
-     * its network -- which must not be reported as a credential no hub will
-     * ever take.
-     */
-    @Volatile
-    private var heardFromHub: Boolean = false
+        /**
+         * Completed once the hub is known to hold this session: the handshake
+         * was KK, a frame from it decrypted, or the link outlived the window.
+         */
+        val accepted = CompletableDeferred<Unit>()
 
-    /** The Noise pattern the current connection's handshake completed with. */
-    @Volatile
-    private var completedPattern: String? = null
+        /**
+         * Whether the hub has said anything through the authenticated session.
+         *
+         * A close is only read as a refusal while nothing has come back. A
+         * session that has carried a frame was plainly accepted, and its later
+         * close is an ordinary disconnection -- a hub restarting, a phone losing
+         * its network -- which must not be reported as a credential no hub will
+         * ever take.
+         */
+        @Volatile
+        var heardFromHub: Boolean = false
 
-    /** When the current connection's handshake completed, for [closeRefuses]. */
-    @Volatile
-    private var handshakeCompletedNs: Long? = null
+        /** The Noise pattern this connection's handshake completed with. */
+        @Volatile
+        var pattern: String? = null
+
+        /** When this connection's handshake completed, for [closeRefuses]. */
+        @Volatile
+        var handshakeCompletedNs: Long? = null
+
+        /**
+         * How many calls began to wait inside the window and wait still: they
+         * give the reading thread its turn once the window is over, and a
+         * close read before they are done counts as one that came in time.
+         */
+        var deciding: Int = 0
+
+        /** Ended by [disconnect], with nothing from the hub before it. */
+        @Volatile
+        var closedByCaller: Boolean = false
+
+        val undecided: Boolean get() = !accepted.isCompleted && !ended.isCompleted
+
+        fun sinceHandshakeMs(): Long = handshakeCompletedNs?.let { (System.nanoTime() - it) / 1_000_000 } ?: 0
+
+        /** Waits until this link is accepted or ended, at most [timeoutMs]. */
+        suspend fun awaitVerdict(timeoutMs: Long) {
+            if (timeoutMs <= 0 || !undecided) return
+            withTimeoutOrNull(timeoutMs) { select<Unit> { ended.onAwait {}; accepted.onAwait {} } }
+        }
+    }
+
+    private var link = Link()
 
     /**
      * The KK attempt just made did not authenticate, so the next attempt of
@@ -263,7 +327,7 @@ public class HiveMindWssTransport(
         if (connected && handshakeComplete) {
             return
         }
-        val attempt = synchronized(sendLock) {
+        val (attempt, dialled) = synchronized(sendLock) {
             socket?.cancel()
             generation++
             resetSession()
@@ -273,11 +337,10 @@ public class HiveMindWssTransport(
             connectDurationMs = null
             opened = CompletableDeferred()
             handshake = CompletableDeferred()
-            ended = CompletableDeferred()
-            heardFromHub = false
-            completedPattern = null
-            handshakeCompletedNs = null
-            generation
+            // Nobody may be left waiting on a connection that is gone.
+            link.ended.complete(ThalovantConnectionException("HiveMind WSS connection was replaced."))
+            link = Link()
+            generation to link
         }
         val request = Request.Builder()
             .url(endpoint)
@@ -299,10 +362,21 @@ public class HiveMindWssTransport(
             // caller is still listening -- rather than landing silently on a
             // connection that has already been reported good.
             if (acceptanceWindowMs > 0) {
-                withTimeoutOrNull(acceptanceWindowMs) { ended.await() }?.let { throw it }
+                val began = System.nanoTime()
+                val whole = acceptanceWindowMs >= REFUSAL_SETTLE_MS
+                if (whole) decide(dialled)
+                withTimeoutOrNull(acceptanceWindowMs - (System.nanoTime() - began) / 1_000_000) { dialled.ended.await() }
+                // Read from the link, not from what the wait returned: when
+                // this thread was held past the window, the timer and a close
+                // that came in time are both due, and the timer can win.
+                if (dialled.ended.isCompleted) throw dialled.ended.await()
+                if (whole && !dialled.accepted.isCompleted) throw unconfirmed()
             }
         } catch (error: Throwable) {
             synchronized(sendLock) {
+                dialled.ended.complete(
+                    (error as? ThalovantException) ?: ThalovantConnectionException("HiveMind WSS connection was given up."),
+                )
                 if (attempt == generation) {
                     generation++
                     socket = null
@@ -316,7 +390,91 @@ public class HiveMindWssTransport(
         }
     }
 
-    override suspend fun disconnect() {
+    /**
+     * Waits until [link], which is past its handshake, is accepted or ended. A
+     * wait that runs out is never taken for acceptance: only a link still open
+     * after the window is, and only once the thread that reads the socket has
+     * had its turn.
+     */
+    private suspend fun decide(link: Link) {
+        if (!link.undecided) return
+        // Not on the caller's thread, which may be one its program holds.
+        withContext(Dispatchers.IO) {
+            val left = REFUSAL_SETTLE_MS - link.sinceHandshakeMs()
+            // A call that comes after the window knows nothing of when a close
+            // it meets was sent, so only one that waited through it counts.
+            if (left > 0) synchronized(sendLock) { link.deciding++ }
+            try {
+                link.awaitVerdict(left)
+                var turns = 0
+                while (link.undecided && turns++ < READER_TURNS) {
+                    // If the process itself was held -- a phone that froze the
+                    // app -- the timer and a close waiting on the socket are
+                    // due together. So accept only after a short wait that took
+                    // no longer than it should: the reading thread ran too.
+                    val began = System.nanoTime()
+                    link.awaitVerdict(READER_TURN_MS)
+                    if ((System.nanoTime() - began) / 1_000_000 <= READER_TURN_MS + READER_LATE_MS) {
+                        synchronized(sendLock) {
+                            if (link.undecided && link === this@HiveMindWssTransport.link && link.sinceHandshakeMs() >= REFUSAL_SETTLE_MS) {
+                                link.accepted.complete(Unit)
+                            }
+                        }
+                    }
+                }
+            } finally {
+                if (left > 0) synchronized(sendLock) { link.deciding-- }
+            }
+        }
+    }
+
+    private fun unconfirmed() = ThalovantConnectionException("Whether the hub accepted this connection could not be confirmed.")
+
+    /**
+     * Returns once the hub is known to hold the session of [link], and throws
+     * when it is known not to; see [sendHiveFrame].
+     */
+    private suspend fun settle(link: Link) {
+        decide(link)
+        if (link.accepted.isCompleted) return
+        if (!link.ended.isCompleted) throw unconfirmed()
+        val reason = link.ended.await()
+        if (reason is ThalovantIdentityException) throw reason
+        if (link.closedByCaller) return
+        // Never the reason itself: a link can end on a send that wrote
+        // nothing, which a question answers by going out again, and this
+        // call's frame has been written.
+        throw ThalovantConnectionException("The link ended before the hub had accepted it; what was sent may be lost.", reason)
+    }
+
+    /**
+     * Waits for the hub's verdict on the current connection, for a health
+     * check: throws a refusal, and says whether the hub is known to hold it.
+     */
+    internal suspend fun confirm(): Boolean {
+        val current = synchronized(sendLock) { link }
+        // Another call's redial, whose window has not begun.
+        if (current.handshakeCompletedNs == null) return false
+        try {
+            settle(current)
+        } catch (_: ThalovantConnectionException) {
+            return false
+        }
+        return current.accepted.isCompleted && synchronized(sendLock) { current === link && !current.ended.isCompleted }
+    }
+
+    /** Whether the link is up and the hub is known to hold it. */
+    internal val accepted: Boolean
+        get() = synchronized(sendLock) { connected && handshakeComplete && link.accepted.isCompleted }
+
+    override suspend fun disconnect(): Unit = hangUp(byCaller = true)
+
+    /**
+     * Closes the connection. Only a caller's own close ends a send waiting for
+     * the hub's verdict quietly; a session dropping a link it gave up on
+     * passes false, and the send fails.
+     */
+    internal fun hangUp(byCaller: Boolean) {
         synchronized(sendLock) {
             val current = socket
             socket = null
@@ -326,7 +484,13 @@ public class HiveMindWssTransport(
             val error = ThalovantConnectionException("HiveMind WSS disconnected.")
             opened.completeExceptionally(error)
             handshake.completeExceptionally(error)
-            ended.complete(error)
+            if (!link.ended.isCompleted) {
+                link.closedByCaller = byCaller // before the waiters wake and read it
+                link.ended.complete(error)
+            }
+            // A refusal belongs to the session it ended: a send after this
+            // finds a closed transport, not the earlier session's verdict.
+            link = Link().also { it.ended.complete(error) }
             current?.close(1000, null)
         }
     }
@@ -337,7 +501,7 @@ public class HiveMindWssTransport(
      * session keeping the link waits on, so it notices a drop as it happens
      * rather than at its next probe.
      */
-    internal fun linkEnded(): kotlinx.coroutines.Deferred<Throwable> = synchronized(sendLock) { ended }
+    internal fun linkEnded(): kotlinx.coroutines.Deferred<Throwable> = synchronized(sendLock) { link.ended }
 
     override fun addBusListener(listener: (ThalovantEvent) -> Unit): ThalovantSubscription {
         listeners.add(listener)
@@ -357,14 +521,21 @@ public class HiveMindWssTransport(
         )
     }
 
-    /** Sends encrypted v3 JSON. Plaintext is reserved for the internal handshake. */
+    /**
+     * Sends encrypted v3 JSON. Plaintext is reserved for the internal handshake.
+     *
+     * Returns when the frame is written, which is not yet proof that the hub
+     * accepted the connection: this function cannot wait. After a [connect]
+     * with the default window it has; otherwise use [sendHiveFrame].
+     */
     public fun sendHiveMessage(message: JsonObject, encrypt: Boolean = true) { sendHiveMessageChecked(message, encrypt) {} }
 
-    private fun sendHiveMessageChecked(message: JsonObject, encrypt: Boolean, checkCancellation: () -> Unit) {
+    /** Writes one message and returns the link it went out on. */
+    private fun sendHiveMessageChecked(message: JsonObject, encrypt: Boolean, checkCancellation: () -> Unit): Link {
         require(encrypt) { "Plaintext application messages are forbidden by HiveMind v3." }
         synchronized(sendLock) {
             checkCancellation()
-            val session = noiseSession ?: throw ThalovantNotSentException("Noise handshake is not complete.")
+            val session = noiseSession ?: throw notSent("Noise handshake is not complete.")
             val webSocket = socket ?: throw ThalovantNotSentException("HiveMind WSS transport is not connected.")
             for ((index, frame) in session.encrypt(message.toString().toByteArray()).withIndex()) {
                 if (!webSocket.send(ByteString.of(*frame))) {
@@ -375,7 +546,19 @@ public class HiveMindWssTransport(
                     throw error
                 }
             }
+            return link
         }
+    }
+
+    /** Why nothing could be written: the hub's refusal, when that is what ended this link. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun notSent(message: String): ThalovantException =
+        link.ended.takeIf { it.isCompleted }?.getCompleted() as? ThalovantIdentityException ?: ThalovantNotSentException(message)
+
+    /** A frame from the hub decrypted: it holds this session. */
+    private fun heard() {
+        link.heardFromHub = true
+        link.accepted.complete(Unit)
     }
 
     private fun sendHandshake(noise: JsonObject) {
@@ -387,7 +570,7 @@ public class HiveMindWssTransport(
         // Anything arriving through the authenticated session is the hub
         // speaking to a connection it kept, which settles the question a later
         // close would otherwise raise. See [SocketListener.closedAfterHandshake].
-        if (authenticated) heardFromHub = true
+        if (authenticated) heard()
         val deliveries = mutableListOf<() -> Unit>()
         check(authenticated || noiseSession == null) { "Plaintext frame received after Noise negotiation." }
         val parsed = ThalovantJson.parseToJsonElement(raw).asObjectOrNull()
@@ -466,11 +649,15 @@ public class HiveMindWssTransport(
             noiseStore.verifyOrPin(nodeId, state.remoteStatic ?: error("Missing authenticated server static key."))
             if (!state.finished) sendHandshake(buildJsonObject { put("msg", Noise.hex(state.write())) })
             noiseSession = state.session()
-            completedPattern = state.pattern
+            link.pattern = state.pattern
             noiseHandshake = null
             sendHiveMessage(helloMessage())
             handshakeComplete = true
-            handshakeCompletedNs = System.nanoTime()
+            link.handshakeCompletedNs = System.nanoTime()
+            // The hub could only answer KK with the key it pinned for this
+            // client, so that answer is its acceptance. After XX this side has
+            // merely written its last message.
+            if (state.pattern == "KKpsk0") link.accepted.complete(Unit)
             phase = "ready"
             connectDurationMs = connectStartedNs?.let { (System.nanoTime() - it) / 1_000_000.0 }
             handshake.complete(Unit)
@@ -493,7 +680,7 @@ public class HiveMindWssTransport(
         socket?.cancel()
         opened.completeExceptionally(error)
         handshake.completeExceptionally(error)
-        ended.complete(error)
+        link.ended.complete(error)
     }
 
     private inner class SocketListener(private val currentGeneration: Long) : WebSocketListener() {
@@ -522,7 +709,7 @@ public class HiveMindWssTransport(
             // chunk of a larger message, its own encrypted HELLO -- so a later
             // close is its trouble, not a refusal. A decryption that fails
             // throws before this, and is no frame from the hub.
-            heardFromHub = true
+            heard()
             val frame = decryptedFrame ?: return@receive emptyList()
             check(frame.second) { "Binary HiveMind payloads were not negotiated." }
             val decrypted = frame.first
@@ -553,22 +740,41 @@ public class HiveMindWssTransport(
                 )
                 else -> ThalovantConnectionException("HiveMind WSS connection failed.")
             }
-            ended.complete(error)
-            failHandshake(error)
+            // The hub's own close, already read, stays the reason.
+            if (!link.ended.isCompleted) failHandshake(error)
             emptyList()
         }
-        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, reason) }
+
+        /**
+         * The hub's close frame, read here rather than in [onClosed], which
+         * comes only after this side's answer has gone out: a send in between
+         * would find a dead link with nothing to say why.
+         */
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            receive {
+                closedByHub(code)
+                emptyList()
+            }
+            // A close frame without a status arrives as 1005, which no side may
+            // send: OkHttp throws on it, and that used to turn the hub's
+            // refusal into a failed connection. Answered with a normal closure.
+            val answer = if (code in 1000..1003 || code in 1007..1014 || code in 3000..4999) code else 1000
+            webSocket.close(answer, reason)
+        }
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = receive {
+            closedByHub(code)
+            emptyList()
+        }
+
+        private fun closedByHub(code: Int) {
+            if (link.ended.isCompleted) return
             if (!handshakeComplete) {
-                val error = closedBeforeHandshake(code)
-                ended.complete(error)
-                failHandshake(error)
+                failHandshake(closedBeforeHandshake(code))
             } else {
-                ended.complete(closedAfterHandshake(code))
+                link.ended.complete(closedAfterHandshake(code))
                 resetSession()
                 phase = "closed"
             }
-            emptyList()
         }
 
         /**
@@ -591,16 +797,19 @@ public class HiveMindWssTransport(
          * ordinary failure, as the reference reads it.
          */
         private fun closedAfterHandshake(code: Int): ThalovantException {
-            val afterMs = handshakeCompletedNs?.let { (System.nanoTime() - it) / 1_000_000 } ?: 0
+            // A close read while a call still waits for the verdict was on the
+            // socket when the window ended; only its reading came late.
+            val sinceMs = link.sinceHandshakeMs()
+            val afterMs = if (link.deciding > 0 && !link.accepted.isCompleted) minOf(sinceMs, REFUSAL_SETTLE_MS) else sinceMs
             // OkHttp hands the code over with the close itself, so it is never late here.
-            val refused = closeRefuses(code, closedAfterHandshakeMs = afterMs, codeLateMs = 0, afterAuthenticatedFrame = heardFromHub)
+            val refused = closeRefuses(code, closedAfterHandshakeMs = afterMs, codeLateMs = 0, afterAuthenticatedFrame = link.heardFromHub)
             return when {
                 !refused -> ThalovantConnectionException("HiveMind WSS closed ($code).")
                 // hivemind-core pins the first static key a connection presents
                 // and aborts as soon as an XX handshake shows it another. After
                 // KK the hub could only have completed with the key it pinned,
                 // so the same close there is a plain refusal.
-                completedPattern == "XXpsk2" -> ThalovantClientKeyRejectedException(
+                link.pattern == "XXpsk2" -> ThalovantClientKeyRejectedException(
                     keyFolder = noiseStore.directory.toString(),
                     otherKeyFolder = noiseStore.otherFolder?.toString(),
                 )
@@ -642,6 +851,14 @@ public class HiveMindWssTransport(
     }
 
     private companion object {
+        /** How long [decide] waits after the window for the reading thread to report a close. */
+        const val READER_TURN_MS: Long = 20
+
+        /** How much longer than that it may take before the process counts as having been held. */
+        const val READER_LATE_MS: Long = 50
+
+        /** How often [decide] tries before it says it could not tell. */
+        const val READER_TURNS: Int = 50
 
         val defaultClient: OkHttpClient = OkHttpClient.Builder()
             .pingInterval(30, TimeUnit.SECONDS)

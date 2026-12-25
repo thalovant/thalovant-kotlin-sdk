@@ -1,5 +1,11 @@
 # FAQ: thalovant-kotlin-sdk
 
+**`emit()` returned. Does the hub have my event?**
+The hub held the connection when the event went out, and the event was written to it. That is all a send can say: a hub may still drop or deny an event without a word. Two exceptions: if you call `close()` while a send is still waiting for the hub, the send returns without knowing, and `HiveMindWssTransport.sendHiveMessage()` returns once the frame is written, without waiting. If you need an answer, use `ask()` or `query()`, or listen for the event that follows.
+
+**Why does my first send take up to 750 ms, or throw `ThalovantClientKeyRejectedException`?**
+On a first contact the hub judges this client's key after the handshake, and only a refusal is announced, by closing the connection. `connect()` waits up to 750 ms for it, and so does a send on a connection still being dialled (`HiveMindWssTransport.sendHiveFrame`, `Transport.kt`). The exception means the hub has another key pinned for this connection: pair the client again, or use the key folder it names. A client the hub has already paired answers with KK, and its sends do not wait.
+
 **What happens to a question when the connection drops?**
 If the link was up and drops, `ThalovantClient.ask()` (`Client.kt`, `Question.kt`) waits up to 6 seconds (less if the caller's timeout is shorter) for it to come back and sends the question then. If the link goes after any part of the question was written, the call fails and the question is not sent again: it may already have run. Ask again only if running it twice is harmless.
 

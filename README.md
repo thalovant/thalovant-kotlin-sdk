@@ -32,7 +32,7 @@ Full documentation: <https://docs.thalovant.com/developers/sdks/kotlin/>
 
 ```kotlin
 dependencies {
-    implementation("com.thalovant:thalovant-sdk:0.11.8")
+    implementation("com.thalovant:thalovant-sdk:0.11.9")
 }
 ```
 
@@ -76,6 +76,13 @@ or a command that only acts. `ask()` and `query()` then throw
 `ThalovantNoReplyException`, a subtype of `ThalovantTimeoutException`, and a
 `HubSession` keeps its link. A plain `ThalovantTimeoutException` means the hub
 never said it finished.
+
+`emit()`, `sendUtterance()` and the client's other `suspend` calls that wait for
+no answer return once the hub is known to hold the connection, or when you call
+`close()` while they wait. If the hub refuses this client's
+key they throw `ThalovantClientKeyRejectedException`: pair the client again, or
+use the key folder it was paired with. A send that returns does not say that the
+hub acted on the message.
 
 ## Sign in
 

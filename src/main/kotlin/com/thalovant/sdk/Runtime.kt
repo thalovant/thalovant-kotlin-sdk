@@ -42,18 +42,33 @@ public suspend fun ThalovantClient.connectWithInfo(timeoutMs: Long = 6000): Thal
     return connectionInfo()
 }
 
+/**
+ * Connects and reports the link, once the hub is known to hold the session.
+ *
+ * Throws the hub's refusal ([ThalovantIdentityException]): a refused link is
+ * not a state to poll again. A link whose verdict could not be had is reported
+ * as it is, and not [ThalovantHealth.ok].
+ */
 public suspend fun ThalovantClient.healthcheck(timeoutMs: Long = 6000): ThalovantHealth {
     connect(timeoutMs)
-    return ThalovantHealth(transport.connected, transport.handshakeComplete, transport.connected, connectionInfo())
+    val confirmed = (transport as? HiveMindWssTransport)?.confirm() ?: true
+    val info = connectionInfo()
+    return ThalovantHealth(transport.connected, transport.handshakeComplete, transport.connected,
+        if (confirmed || info.lastError != null) info else info.copy(lastError = "The hub has not confirmed this connection."))
 }
 
-/** Connect diagnostics with status-only failures so failing URLs cannot disclose access keys. */
+/**
+ * Connect diagnostics with status-only failures so failing URLs cannot disclose
+ * access keys. A refusal is the exception: the connect check's detail is then
+ * this SDK's own sentence about it, which holds no URL and no key.
+ */
 public suspend fun ThalovantClient.doctor(timeoutMs: Long = 6000): ThalovantDoctorReport {
     val checks = mutableListOf(ThalovantDoctorCheck("identity", true, "Client identity loaded."))
     checks += ThalovantDoctorCheck("endpoint", identity.endpointFor(HubProtocol.WSS) != null, "WSS endpoint availability.")
     try {
         checks += ThalovantDoctorCheck("connect", healthcheck(timeoutMs).ok, "Authenticated WSS transport state.")
     } catch (error: kotlinx.coroutines.CancellationException) { throw error }
+      catch (refusal: ThalovantIdentityException) { checks += ThalovantDoctorCheck("connect", false, refusal.message.orEmpty()) }
       catch (_: Exception) { checks += ThalovantDoctorCheck("connect", false, "Authenticated WSS connection failed.") }
     return ThalovantDoctorReport(checks)
 }
@@ -199,7 +214,7 @@ public suspend fun ThalovantClient.query(
         }) {
             val connectBudget = remaining()
             if (connectBudget <= 0) throw ThalovantTimeoutException("Query budget expired before connecting.")
-            connect(connectBudget)
+            openLink(connectBudget)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             ready.complete(Unit)
             val bus = hiveMessage("bus", buildJsonObject {
