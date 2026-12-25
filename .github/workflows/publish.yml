@@ -28,6 +28,7 @@ jobs:
     needs: sdk-parity
     name: Build and publish
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     environment:
       name: maven-central
       url: https://central.sonatype.com/artifact/com.thalovant/thalovant-sdk
