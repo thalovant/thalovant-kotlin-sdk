@@ -169,6 +169,8 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     private val lock = Any()
     private val busy = Mutex()
     private val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
+    /** For the closes of old links. Not [scope]: a [close] that failed ends that one, and can be called again. */
+    private val closings = CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private var client: ThalovantClient? = null
     private var retired: ThalovantClient? = null
     private var retiring: Deferred<Unit>? = null
@@ -201,12 +203,12 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     // Failed disconnects can retain a live transport: retry cleanup before replacement.
     // Only the session's own close() is the caller hanging up; any other drop
     // fails a reply still waiting for the hub's verdict on that link.
-    // The close runs on the session's scope: a caller that gives up on a slow
+    // The close runs on a scope of its own: a caller that gives up on a slow
     // one leaves it running, and the next call waits for it before dialling.
     private suspend fun cleanup(byCaller: Boolean = false) {
         synchronized(lock) {
             val old = retired ?: return
-            retiring ?: scope.async {
+            retiring ?: closings.async {
                 try {
                     if (byCaller) old.close() else old.drop()
                     synchronized(lock) { retired = null }
