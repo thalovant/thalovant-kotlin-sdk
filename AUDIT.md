@@ -1,5 +1,12 @@
 # Audit
 
+## 2026-12-25 - Fixed in 0.11.10: a second recovery window, and a connection made after close(); open: a queued question's timeout
+
+- **Where.** `HubSession.ask()` (`Session.kt`) opened a window its client knew nothing of; `QuestionRecovery` (`Question.kt`) now carries one through both. A dial waiting on `connectMutex` (`Transport.kt`) did not know its client had closed; it is now asked under the same lock `hangUp()` takes. Test: `QuestionRecoveryTest`.
+- **Fixed.** The gap noted on 2026-12-15 below, a leading control character that hides a URL from the redaction (`URL_PREFIX`, `Protocols.kt`; `Parity0142Test`). The Python reference still misses the form without slashes (`\0https:user:pw@host`).
+- **Open.** `HubSession.ask()` waits for the call before it with no bound of its own (`call`, `Session.kt`). A question whose `timeoutMs` passed meanwhile is not sent, but it fails only at its turn, and the session then drops its link.
+- **Open.** A `timeoutMs` under about 260 ms leaves no time to wait for a dropped link, so such a question fails at its first failed attempt (`QuestionWait.until`). The Python reference does the same, so it is to be changed there first.
+
 ## 2026-12-24 - Fixed in 0.11.9: a send reported as done on a connection the hub refused
 
 - **Where.** `ThalovantClient.connect()` returned at once when the transport said connected and handshaken, which is also true while another call's redial is still inside its 750 ms window (`Client.kt`). `HiveMindWssTransport.sendHiveFrame()` returned once the frame was written (`Transport.kt`), so with `acceptanceWindowMs = 0` nothing ever read the refusal.

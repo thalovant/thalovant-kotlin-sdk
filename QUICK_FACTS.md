@@ -3,7 +3,7 @@
 | Fact | Value |
 | :--- | :--- |
 | Package | com.thalovant:thalovant-sdk (Maven) |
-| Version | 0.11.9 (build.gradle.kts, `SDK_VERSION` in Constants.kt) |
+| Version | 0.11.10 (build.gradle.kts, `SDK_VERSION` in Constants.kt) |
 | Public surface | ThalovantClient, ThalovantControlPlane, HubSession (src/main/kotlin/com/thalovant/sdk) |
 | Sent means held | a send returns once the hub is known to hold the session (KK, a frame from the hub, or 750 ms open after the handshake) or the caller closes the client, and throws `ThalovantClientKeyRejectedException` or `ThalovantIdentityException` on a refusal; `HiveMindWssTransport.sendHiveFrame` (Transport.kt) |
 | Nothing said | `ThalovantNoReplyException` (a `ThalovantTimeoutException`): the hub finished an `ask()` or `query()` with no speech and no intent failure; `HubSession` keeps its link. A plain `ThalovantTimeoutException`: the hub never said it finished |

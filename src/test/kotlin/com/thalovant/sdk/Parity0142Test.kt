@@ -68,6 +68,15 @@ class Parity0142Test {
             // and the scheme's tab stay as written.
             "ht\ttps://zoe:pw@host.example/a\nb" to "ht\ttps://host.example/a\nb",
             "https://zoe:\tpw@host.example/a\nb" to "https://host.example/a\nb",
+            // A tab after the `@` is not userinfo and stays; one before the user goes.
+            "ht\ttps://zoe:pw@\thost.example/a\nb" to "ht\ttps://\thost.example/a\nb",
+            "ht\ttps://\tzoe:pw@host.example" to "ht\ttps://host.example",
+            // Leading control characters, which a URL reader strips, hide nothing and stay.
+            "\u0000https://zoe:pw@host.example/x" to "\u0000https://host.example/x",
+            "\u000Cwss://zoe:pw@host.example" to "\u000Cwss://host.example",
+            "\u0000https:zoe:pw@host.example" to "\u0000https:host.example",
+            "\u001F//zoe:pw@host.example" to "\u001F//host.example",
+            "\u0000not a url, zoe@host" to "\u0000not a url, zoe@host",
             // A backslash ends the authority of a special scheme only.
             "https://zoe:pw@host.example\\path@x" to "https://host.example\\path@x",
             "mqtt://zoe:pw\\@host.example/x" to "mqtt://host.example/x",
@@ -111,5 +120,16 @@ class Parity0142Test {
         assertFalse("LEAK-MASTER" in shown.toString())
         // With secrets, the identity is written back exactly.
         assertEquals("wss://zoe:LEAK-MASTER@home.example.com:99999", identity.asJson(includeSecrets = true)["default_master"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `an identity without secrets shows no login in its broker address`() {
+        val identity = ThalovantIdentity.fromJson(
+            """{"access_key":"k","password":"p","site_id":"s","default_master":"wss://hub.example",
+               "mqtt":{"endpoint":"mqtts://zoe:LEAK@broker.example:8883","username":"zoe","password":"LEAK"}}""",
+        )
+        assertFalse("LEAK" in identity.asJson(includeSecrets = false).toString())
+        assertEquals("mqtts://broker.example:8883", identity.mqtt!!.asJson()["endpoint"]!!.jsonPrimitive.content)
+        assertEquals("mqtts://zoe:LEAK@broker.example:8883", identity.mqtt!!.asJson(includeSecrets = true)["endpoint"]!!.jsonPrimitive.content)
     }
 }

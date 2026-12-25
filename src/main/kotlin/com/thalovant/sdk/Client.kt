@@ -56,17 +56,21 @@ public class ThalovantClient(
      * A link to write on. It may still be waiting for the hub's verdict: the
      * send that follows waits for it, after its frame is written.
      */
-    internal suspend fun openLink(timeoutMs: Long = 6000) {
+    internal suspend fun openLink(timeoutMs: Long = 6000, givenUp: () -> Boolean = { false }) {
         if (connected && transport.connected && transport.handshakeComplete) {
             linkProven = true
             return
         }
-        dial(timeoutMs)
+        dial(timeoutMs, givenUp)
     }
 
-    /** One attempt at a link, or the outcome of the one already running. */
-    private suspend fun dial(timeoutMs: Long) {
-        transport.connect(timeoutMs)
+    /**
+     * One attempt at a link, or the outcome of the one already running. An
+     * attempt that has [givenUp] by its turn makes no connection.
+     */
+    private suspend fun dial(timeoutMs: Long, givenUp: () -> Boolean = { false }) {
+        val wss = transport as? HiveMindWssTransport
+        if (wss != null) wss.connect(timeoutMs, givenUp) else transport.connect(timeoutMs)
         connected = true
         linkProven = true
     }
@@ -442,7 +446,7 @@ public class ThalovantClient(
 
     internal suspend fun askWithin(text: String, timeoutMs: Long, lang: String, sessionId: String?,
         requestId: String?, context: JsonObject, replySettleMs: Long?, emptyReplyWaitMs: Long?,
-        implicit: Boolean): ThalovantReply {
+        implicit: Boolean, recovery: QuestionRecovery? = null): ThalovantReply {
         val prompt = text.trim()
         require(prompt.isNotEmpty()) { "ask() requires a non-empty text prompt." }
         require(timeoutMs > 0) { "timeoutMs must be positive." }
@@ -569,28 +573,30 @@ public class ThalovantClient(
                 val closedAt = closes.get()
                 val stopped = { closes.get() != closedAt }
                 val proven = linkProven
-                var wait: QuestionWait? = null
+                val question = recovery ?: QuestionRecovery(started + timeoutMs * 1_000_000)
                 suspend fun reach(cause: Exception) {
                     if (!questionWorthWaitingFor(cause) || stopped()) throw cause
-                    val window = wait ?: QuestionWait(started + timeoutMs * 1_000_000).also { wait = it }
-                    window.until(cause, stopped, { linkProven = false }) { budget -> openLink(budget) }
+                    question.open().until(cause, stopped, { linkProven = false }) { budget -> openLink(budget, stopped) }
                     if (stopped()) {
-                        // close() ran while the attempt was connecting.
-                        close()
+                        // close() ran while the attempt was connecting, and took
+                        // this attempt's connection with it. One that is up now is
+                        // a later caller's. A transport of the caller's own cannot
+                        // say, so it is closed.
+                        if (transport !is HiveMindWssTransport) close()
                         throw cause
                     }
                 }
                 val connectBudget = remaining()
                 if (connectBudget <= 0) throw ThalovantTimeoutException("Request budget expired before connecting.")
                 try {
-                    openLink(connectBudget)
+                    openLink(connectBudget, stopped)
                 } catch (error: ThalovantException) {
                     if (!proven) throw error
                     reach(error)
                 }
                 while (true) {
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    if (wait != null && (wait!!.expired() || stopped())) {
+                    if (question.wait?.let { it.expired() || stopped() } == true) {
                         throw ThalovantConnectionException("The link to the hub did not come back in time to send the question.")
                     }
                     try {

@@ -257,7 +257,7 @@ public class HubSession(connect: suspend () -> ThalovantClient,
      * now, keep trying for the question's window. The retry ladder counts the
      * whole wait as the one failure it began with.
      */
-    private suspend fun ensureForQuestion(deadlineNanos: Long): ThalovantClient {
+    private suspend fun ensureForQuestion(question: QuestionRecovery): ThalovantClient {
         val proven = linkProven
         try {
             return ensure()
@@ -268,7 +268,7 @@ public class HubSession(connect: suspend () -> ThalovantClient,
             val (at, step) = synchronized(lock) { retryAt to retryWait }
             var made: ThalovantClient? = null
             try {
-                QuestionWait(deadlineNanos).until(error, { synchronized(lock) { closed } }, { linkProven = false }) { made = ensure() }
+                question.open().until(error, { synchronized(lock) { closed } }, { linkProven = false }) { made = ensure() }
             } catch (failed: Exception) {
                 synchronized(lock) { retryAt = at; retryWait = step }
                 throw failed
@@ -276,27 +276,32 @@ public class HubSession(connect: suspend () -> ThalovantClient,
             return made!!
         }
     }
-    private suspend fun <T> call(questionDeadlineNanos: Long? = null, block: suspend (ThalovantClient)->T): T = busy.withLock {
+    private suspend fun <T> call(question: QuestionRecovery? = null, block: suspend (ThalovantClient)->T): T = busy.withLock {
         val current=synchronized(lock) { client }
         if(current != null && !alive(current))drop()
-        val connected=if(questionDeadlineNanos == null) ensure() else ensureForQuestion(questionDeadlineNanos)
+        val connected=if(question == null) ensure() else ensureForQuestion(question)
         try { block(connected) }
         // A refusal, or a request handled with nothing to say: either one is
         // the hub answering, so the link stays.
         catch(error: ThalovantRuntimeException) { throw error }
         catch(error: ThalovantNoReplyException) { throw error }
-        catch(error: Exception) { cleanupAfterFailure(error);throw error }
+        catch(error: Exception) {
+            // The client waited a whole window in vain; the session does not wait another.
+            if (question?.wait?.ranOut == true) linkProven = false
+            cleanupAfterFailure(error);throw error
+        }
     }
     public suspend fun ask(text: String,timeoutMs: Long=Long.MIN_VALUE,lang: String="en-us",sessionId: String?=null,
         requestId: String?=null,context: JsonObject=EMPTY_JSON_OBJECT,replySettleMs: Long?=null,emptyReplyWaitMs: Long?=null): ThalovantReply {
         val implicit = timeoutMs == Long.MIN_VALUE
         val budget = if (implicit) 12000L else timeoutMs
         val deadline = System.nanoTime() + budget * 1_000_000
-        return call(deadline) {
+        val question = QuestionRecovery(deadline)
+        return call(question) {
             // Time spent getting the link back is the question's own time.
             val left = if (budget <= 0) budget else minOf((deadline - System.nanoTime()) / 1_000_000, budget)
             if (budget > 0 && left <= 0) throw ThalovantTimeoutException("The link to the hub did not come back in time; the question was not sent.")
-            it.askWithin(text,left,lang,sessionId,requestId,context,replySettleMs,emptyReplyWaitMs,implicit)
+            it.askWithin(text,left,lang,sessionId,requestId,context,replySettleMs,emptyReplyWaitMs,implicit,question)
         }
     }
     public suspend fun emit(eventType: String,data: JsonObject=EMPTY_JSON_OBJECT,context: JsonObject=EMPTY_JSON_OBJECT): Unit = call { it.emit(eventType,data,context) }

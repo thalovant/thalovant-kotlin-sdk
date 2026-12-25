@@ -32,6 +32,19 @@ internal fun questionWorthWaitingFor(error: Throwable): Boolean =
     error is ThalovantConnectionException ||
         (error is ThalovantTimeoutException && error !is ThalovantNoReplyException)
 
+/**
+ * The one window a question may spend getting its link back, opened by its
+ * first failure. A session hands it to its client, so it does not start again
+ * there, and learns from it when the client spent it in vain.
+ */
+internal class QuestionRecovery(private val deadlineNanos: Long) {
+    @Volatile
+    var wait: QuestionWait? = null
+        private set
+
+    fun open(): QuestionWait = wait ?: QuestionWait(deadlineNanos).also { wait = it }
+}
+
 /** One question's window for getting its link back; [deadlineNanos] is the caller's, on [System.nanoTime]. */
 internal class QuestionWait(deadlineNanos: Long) {
     private val sendByNanos: Long
@@ -46,13 +59,18 @@ internal class QuestionWait(deadlineNanos: Long) {
         sendByNanos = if (whole) full else deadlineNanos
     }
 
+    /** A whole window was spent in vain: the link is gone, and the next question does not wait for it. */
+    @Volatile
+    var ranOut: Boolean = false
+        private set
+
     /** Whether it is too late to send the question. */
     fun expired(): Boolean = System.nanoTime() - sendByNanos >= 0
 
     /**
      * Calls [attempt], pausing before each call, until one succeeds. Throws
-     * the last failure once the window is spent (after [onSpent], when the
-     * window was a whole one) or [stopped] says so, and at once a failure that
+     * the last failure once the window is spent (after [onSpent], and with
+     * [ranOut] set, when the window was a whole one) or [stopped] says so, and at once a failure that
      * waiting cannot help.
      */
     suspend fun until(cause: Exception, stopped: () -> Boolean, onSpent: () -> Unit, attempt: suspend (budgetMs: Long) -> Unit) {
@@ -61,7 +79,10 @@ internal class QuestionWait(deadlineNanos: Long) {
             val now = System.nanoTime()
             val latestMs = (sendByNanos - now) / 1_000_000 - QUESTION_LAST_LOOK_MS
             if (latestMs <= 10) {
-                if (whole) onSpent()
+                if (whole) {
+                    ranOut = true
+                    onSpent()
+                }
                 throw last
             }
             val resume = now + minOf(QUESTION_PAUSES_MS[minOf(step, QUESTION_PAUSES_MS.lastIndex)], latestMs) * 1_000_000

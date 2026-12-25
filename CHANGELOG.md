@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.10
+
+Review findings on earlier pull requests that were still true.
+
+- **One recovery window of 6 seconds per question.** When a `HubSession` had waited for its link and the new link died before the question was written, `ThalovantClient.ask()` waited up to 6 seconds more. It now has only what the session left. When the client spends the whole window in vain, the session's next question fails at once instead of waiting again.
+- **`close()` leaves no connection behind.** A question's reconnect that was still queued behind another dial when the client closed made its connection afterwards, and the question could be sent on it. It now makes none. A question ended by `close()` no longer closes a connection a later `connect()` opened.
+- **Redaction sees a URL behind leading control characters.** `\0https://user:pw@host`, or a form feed in front, kept its password in `asJson()`. Characters U+0000 to U+0020 before a URL are now looked past, as URL readers do, and stay in the output.
+- **The MQTT `endpoint` of an identity printed without secrets** loses its `user:password@`, as `default_master` already did.
+- **Redaction keeps the text beside the login.** When a URL holds tabs or newlines, a tab right after the `@` stays and one right before the user goes.
+
+Tests: `QuestionRecoveryTest`, `Parity0142Test`.
+
 ## 0.11.9
 
 A send could return as if the hub had it, on a connection the hub was refusing. After an XX handshake (a first contact, or a key the hub has not pinned) the hub answers this client's key with silence or by closing, and the close comes after this side's last handshake message. `connect()` already waited 750 ms for that close. Three paths did not.
@@ -19,10 +31,6 @@ Follows thalovant-python-sdk #134. Evidence: `SentMeansAcceptedTest`.
 - `ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeoutMs` or cancellation still limits the call. The client never repeats the command.
 
 ## 0.11.7
-
-- Automated patch release of the unreleased changes on `main` since v0.11.6.
-
-## 0.11.7 — Unreleased
 
 - **A question waits for a connection that dropped.** When the link was up and went down, `ThalovantClient.ask()` (`Client.kt`, `Question.kt`) waits for it to come back (at most 6 seconds, never past the caller's own timeout) and then sends the question, instead of failing it at once. The same when the link dies before the first byte of the question is written. A question of which any part may have reached the hub is never sent again, so a command cannot run twice. A hub that was never reached, a refused key and a changed hub key still fail at once. Same rule as the Python SDK (thalovant-python-sdk #130) and the Thalovant Mini. Tests: `src/test/kotlin/com/thalovant/sdk/QuestionOverADroppedLinkTest.kt`.
 

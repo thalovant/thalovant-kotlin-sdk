@@ -1,5 +1,15 @@
 # Maintenance Report
 
+## 2026-12-25 - Review findings on merged pull requests
+
+Before: 9 automated review comments on #66, #67, #69, #71 and #72 had no answer. Each was checked against `main` (7bea05a). Seven were still true and are fixed here, one is about a digest record that later changes replaced, and one describes what the Python reference does too (a question with a timeout under about 260 ms does not wait for a dropped link).
+
+Changed: `Question.kt`, `Session.kt`, `Client.kt`, `Transport.kt`, `Protocols.kt`, `Identity.kt`. Found on the way: `MqttBrokerCredentials.asJson()` printed the login in its `endpoint`; it no longer does. `auto-release.yml` now gives a first `Unreleased` changelog heading the released version's name instead of adding a second entry above it, and the doubled 0.11.7 entry is one again. Version 0.11.10. No reference digest added.
+
+Verification: the 11 tests of `QuestionRecoveryTest` and `Parity0142Test` pass; on unfixed `main` 6 of them fail (all 4 of the first class, 2 of the second), and the other 5 were there before. 174 tests of the session, transport, runtime, identity and redaction classes pass on JVM 17. The full suite runs in CI on 17 and 21. The changelog step was run by hand on a heading with and without `Unreleased`; it has not run in a release yet. Not tried against a real hub or on a phone.
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: checked each comment against the code, wrote the fixes, the tests and these notes. Oversight: delegated task; CI and automated review on the pull request; no line-by-line human review before it was opened.
+
 ## 2026-12-24 - 0.11.9: a send that returns means the hub holds the session
 
 Changed: `Transport.kt` (one `Link` per connection holds its verdict; `sendHiveFrame` waits for it; the hub's close is read in `onClosing`), `Client.kt`, `Runtime.kt` (`healthcheck`, `doctor`), `Session.kt` (a link the session drops is not the caller closing it), `FakeHub.kt`, the new `SentMeansAcceptedTest.kt`, the version, `README.md`, `FAQ.md`, `AUDIT.md`, `CHANGELOG.md`, `SUGGESTIONS.md`, `QUICK_FACTS.md`, and `contracts/sdk-parity.json` (Python reference `afabee10879a`, thalovant-python-sdk #134, and the evidence hashes).

@@ -25,7 +25,8 @@ public class MqttBrokerCredentials internal constructor(
     public val tls: Boolean,
 ) {
     public fun asJson(includeSecrets: Boolean = false): JsonObject = buildJsonObject {
-        put("endpoint", endpoint)
+        // As default_master: a broker address can carry user:pass@ too.
+        put("endpoint", if (includeSecrets) endpoint else redactEndpointCredentials(endpoint))
         put("tls", tls)
         if (includeSecrets) {
             put("username", username)

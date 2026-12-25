@@ -225,10 +225,11 @@ internal fun endpointBase(master: String, defaultPort: Int, defaultPath: String)
 }
 
 /**
- * What precedes a URL's authority: after any leading whitespace, `scheme:` and one or more
+ * What precedes a URL's authority: after any leading control characters and spaces, which the URL
+ * standard strips (U+0000 to U+0020), `scheme:` and one or more
  * slashes or backslashes, or `//` with no scheme.
  */
-private val URL_PREFIX = Regex("""^[ \t\r\n]*(?:([A-Za-z][A-Za-z0-9+.\-]*):[/\\]*|//)""")
+private val URL_PREFIX = Regex("""^[\u0000-\u0020]*(?:([A-Za-z][A-Za-z0-9+.\-]*):[/\\]*|//)""")
 
 /** Schemes whose authority a backslash ends, as the URL standard has it. */
 private val SPECIAL_SCHEMES = setOf("http", "https", "ws", "wss", "ftp", "file")
@@ -250,14 +251,15 @@ internal fun redactEndpointCredentials(endpoint: String): String {
     userinfoSpan(endpoint)?.let { return endpoint.removeRange(it) }
     if (endpoint.any { it == '\t' || it == '\n' || it == '\r' }) {
         val squeezed = StringBuilder(endpoint.length)
-        val origin = ArrayList<Int>(endpoint.length + 1)
+        val origin = ArrayList<Int>(endpoint.length)
         for ((at, c) in endpoint.withIndex()) {
             if (c == '\t' || c == '\n' || c == '\r') continue
             squeezed.append(c)
             origin.add(at)
         }
-        origin.add(endpoint.length)
-        userinfoSpan(squeezed.toString())?.let { return endpoint.removeRange(origin[it.first]..<origin[it.last + 1]) }
+        // Just after the character before each end of the span, so that a tab after the `@` stays and
+        // one before the user goes, as in the direct cut above.
+        userinfoSpan(squeezed.toString())?.let { return endpoint.removeRange(origin[it.first - 1] + 1..origin[it.last]) }
     }
     return endpoint
 }

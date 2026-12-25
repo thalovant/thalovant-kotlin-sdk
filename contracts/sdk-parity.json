@@ -10,7 +10,7 @@
       "tests": {
         "src/test/kotlin/com/thalovant/sdk/ApiErrorVectorsTest.kt": "237e5011491b488cea17822f4e65d3a382df81c968778254f16a7ca860a7be94",
         "src/test/kotlin/com/thalovant/sdk/ConformanceRecord.kt": "2c847de0ad9a9a615be85590242141477c3728d7bb90d5008fbaeebb4a8a4361",
-        "src/test/kotlin/com/thalovant/sdk/Parity0142Test.kt": "fe4b77a280d1e7ca4f51515647b2abbfa851e804c943a56d4f0e923705cf1bfb",
+        "src/test/kotlin/com/thalovant/sdk/Parity0142Test.kt": "7c7b769245aa7576994af86bf8a82d29ffb77ee9a5aabfca8f9f5d2a4084804a",
         "src/test/resources/thalovant/api-error-vectors.json": "629d6bddd62ead8c6b50587c93336821643cb26bdd07f7cbf6614d8ed10c0c6d"
       },
       "vectors": {
@@ -19,9 +19,9 @@
     },
     "binary": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Client.kt": "b26df09fab78894ea375bf2a12c4db583a4972039372f95938db3debc1bca1bc",
+        "src/main/kotlin/com/thalovant/sdk/Client.kt": "0d2107c69a0c6c4c1201be6cd486e2f9f996f215a5de9e0efdc9b9af5248c6dc",
         "src/main/kotlin/com/thalovant/sdk/Events.kt": "83efd1aab73ec51dad082bd260d99693dcf6471ef6c04f4060f45ac39e8d120a",
-        "src/main/kotlin/com/thalovant/sdk/Transport.kt": "5f46a4a26baef7d720370e7e38a4c3ab96f373ff965bbcb60e5f614b6600aa03",
+        "src/main/kotlin/com/thalovant/sdk/Transport.kt": "d83c0680d825070376aa05d4c02d93d920764c0373218f053ffc68ef93487530",
         "src/main/kotlin/com/thalovant/sdk/Wire.kt": "3f7c99de6e13714a2a610f6a22f293d7e9141998b83b77d9ed93519be082941b"
       },
       "reason": "HiveWire.decode branches on BINARY: four bits of payload type, then the clip itself, never parsed or inflated. onBinary() delivers it. Run against the shared binary vectors and against binary-frames.json, which is hivemind-bus-client's own encoder output rather than frames this SDK built for itself. A compressed part of a WIRE-1 frame inflates to at most 32 MiB (MAX_INFLATED); beyond that, or truncated, the frame is refused (ReviewFindingsTest).",
@@ -50,7 +50,7 @@
         "src/test/kotlin/com/thalovant/sdk/BrowserLoginTest.kt": "345929f1ecd0e715f32220af0d5a2cbd9712157fc855370258a6e71b9d6d8754",
         "src/test/kotlin/com/thalovant/sdk/BrowserLoginVectorsTest.kt": "09519754679960ab69e7182e4cad7781ba29b54d097949eededb57c7d02b68b4",
         "src/test/kotlin/com/thalovant/sdk/ConformanceRecord.kt": "2c847de0ad9a9a615be85590242141477c3728d7bb90d5008fbaeebb4a8a4361",
-        "src/test/kotlin/com/thalovant/sdk/Parity0142Test.kt": "fe4b77a280d1e7ca4f51515647b2abbfa851e804c943a56d4f0e923705cf1bfb"
+        "src/test/kotlin/com/thalovant/sdk/Parity0142Test.kt": "7c7b769245aa7576994af86bf8a82d29ffb77ee9a5aabfca8f9f5d2a4084804a"
       },
       "vectors": {
         "browser-login-vectors.json": "src/test/resources/thalovant/browser-login-vectors.json"
@@ -125,7 +125,7 @@
     },
     "conversation": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Client.kt": "b26df09fab78894ea375bf2a12c4db583a4972039372f95938db3debc1bca1bc",
+        "src/main/kotlin/com/thalovant/sdk/Client.kt": "0d2107c69a0c6c4c1201be6cd486e2f9f996f215a5de9e0efdc9b9af5248c6dc",
         "src/main/kotlin/com/thalovant/sdk/Events.kt": "83efd1aab73ec51dad082bd260d99693dcf6471ef6c04f4060f45ac39e8d120a"
       },
       "reason": "carryConversation() and the client's per-session memory, run against the shared conversation vectors.",
@@ -157,11 +157,11 @@
     },
     "home-link": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Client.kt": "b26df09fab78894ea375bf2a12c4db583a4972039372f95938db3debc1bca1bc",
+        "src/main/kotlin/com/thalovant/sdk/Client.kt": "0d2107c69a0c6c4c1201be6cd486e2f9f996f215a5de9e0efdc9b9af5248c6dc",
         "src/main/kotlin/com/thalovant/sdk/Events.kt": "83efd1aab73ec51dad082bd260d99693dcf6471ef6c04f4060f45ac39e8d120a",
         "src/main/kotlin/com/thalovant/sdk/Home.kt": "18edf6ae26aefa0cbf9c3b2f795c9b4334107c8c8c401c1a3146873626772e61",
-        "src/main/kotlin/com/thalovant/sdk/Session.kt": "58bc65bdf3ca09adea95442ffcc3f7e82f4ec133817a0a00a38684679b37470d",
-        "src/main/kotlin/com/thalovant/sdk/Transport.kt": "5f46a4a26baef7d720370e7e38a4c3ab96f373ff965bbcb60e5f614b6600aa03"
+        "src/main/kotlin/com/thalovant/sdk/Session.kt": "b1338fb66f464acc6dca9c2ff0df83d818f322beffd82ad9cfc47d6a29e9a970",
+        "src/main/kotlin/com/thalovant/sdk/Transport.kt": "d83c0680d825070376aa05d4c02d93d920764c0373218f053ffc68ef93487530"
       },
       "reason": "replyContext() in Events.kt and ThalovantClient.reply build the OVOS-MSG-1 5.2 reply from the context exactly as the hub sent it (this SDK delivers the raw context); a destination with no source gives a reply with no destination. Home.kt holds the contract (ThalovantHome), HomeRequest, HomeAnswer, homeResponse, plainSpeech (only real tags, comments and processing instructions removed, in linear time, by the reference's one-pass tag rule; numeric references, the five XML entities and &nbsp; decoded; Unicode White_Space collapsed) and answerHomeRequest(s) on a client or a HubSession: the handler runs detached with its timeout or what is left of the hub's 10 s from arrival, the answer goes out at the deadline even when the handler ignores cancellation, and the reply's sending is bounded by what the handler left and withdrawn after it. Keeping the link: closeRefuses() in Transport.kt reads 1000, 1005 and 1008 during the handshake or within 750 ms after it as a refusal; a hub answer that does not authenticate is a refusal; a failed KK attempt is followed at once by one XX attempt inside the same connect, and a hub key that is not the pinned one is ThalovantHubIdentityChangedException, checked before this side answers; an upgrade answered 401 or 403 is a refusal. LinkSupervisor in Session.kt holds the retry ladder, the immediate redial after a drop, the 600 s refusal grace and the immediate stop on a changed key, and HubSession.run follows it; HubSession.reply never waits behind a running ask. The home-link cases run through ThalovantClient.answerHomeRequest and its reply path; LinkKeepingVectorsTest runs close cases through closeRefuses, handshake cases through the real WSS transport against FakeHub (an in-process Noise hub with KK, XX, password and key changes and upgrade statuses, recording the patterns chosen) and supervise cases through LinkSupervisor. Results recorded and matching the reference. 0.9.1: any frame that decrypts after the handshake -- JSON, WIRE-1 binary, a chunk, the hub's HELLO -- makes a later refusal-code close a drop (closeRefuses afterAuthenticatedFrame); a refused close as an XX handshake ends is ThalovantClientKeyRejectedException, a ThalovantIdentityException naming the key folders, on which LinkSupervisor (after(..., clientKeyRejected = true), carried beside LinkOutcome.REFUSED rather than as a new enum entry) and HubSession.run give up at once; a reply that went out records the link as up, and so does every link HubSession makes, whichever call made it.",
       "status": "required",
@@ -180,15 +180,15 @@
     },
     "identity": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Identity.kt": "7b7dc4e15bd0fb9b7a1654459ce55b1c458b1974047a95b66c4c676ad7892095",
+        "src/main/kotlin/com/thalovant/sdk/Identity.kt": "b1e303c3bc03af443ac63e2e972982ed14be281780e1b1b4f7009d8c171927d7",
         "src/main/kotlin/com/thalovant/sdk/NoiseStore.kt": "aafe006c19ff72f7094076c624a65bb702079434dca6c28be50e04502293b3eb",
-        "src/main/kotlin/com/thalovant/sdk/Protocols.kt": "b4f8e555aa746592331e6baf80941682f0c44c5330b1f324591aedb1f3bcb7d7"
+        "src/main/kotlin/com/thalovant/sdk/Protocols.kt": "16e449b582026aa212338299399d003732625840ce60ac892ce11b045492184d"
       },
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. An identity read from a file (ThalovantIdentity.sourcePath) keeps its Noise key in HiveMindNoiseStore.forIdentity's folder beside that file, copying -- never moving -- the key and pins this SDK kept in the shared default when that key has met the hub (ReviewFindingsTest). 0.9.5 reference: endpointFor(WSS) reads a wss:// or ws:// default_master in any case when no WSS endpoint is named (it was lowercase-only); an explicit endpoint wins, an http(s) master gives none, the master is never MQTT (IdentityTest). 0.14.2 reference (1c4d9d53a07d): Identity.asJson(false) redacts default_master, and Protocols.kt cuts user:password@ from every URL string by its raw authority (up to the last @), including strings that do not parse, scheme-less //user:pw@host, leading whitespace, one slash or backslashes after the scheme, keeping the host and the rest as written (Parity0142Test).",
       "status": "required",
       "tests": {
         "src/test/kotlin/com/thalovant/sdk/IdentityTest.kt": "db11939c25071bd46383a44c0a2c0356765fd74081c48cc6c5c78cdfa9f10908",
-        "src/test/kotlin/com/thalovant/sdk/Parity0142Test.kt": "fe4b77a280d1e7ca4f51515647b2abbfa851e804c943a56d4f0e923705cf1bfb",
+        "src/test/kotlin/com/thalovant/sdk/Parity0142Test.kt": "7c7b769245aa7576994af86bf8a82d29ffb77ee9a5aabfca8f9f5d2a4084804a",
         "src/test/kotlin/com/thalovant/sdk/ProtocolsTest.kt": "e38ed5cda9a2354ee016d0ab40293d6e6285c0f49336f4e047afbce38a8e698d",
         "src/test/kotlin/com/thalovant/sdk/ReviewFindingsTest.kt": "d29411cc0414b49dce0e675c7e80934f006f3fbeafa9084e3e2df55379997a1a"
       }
@@ -234,9 +234,9 @@
     },
     "mesh": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Client.kt": "b26df09fab78894ea375bf2a12c4db583a4972039372f95938db3debc1bca1bc",
+        "src/main/kotlin/com/thalovant/sdk/Client.kt": "0d2107c69a0c6c4c1201be6cd486e2f9f996f215a5de9e0efdc9b9af5248c6dc",
         "src/main/kotlin/com/thalovant/sdk/Events.kt": "83efd1aab73ec51dad082bd260d99693dcf6471ef6c04f4060f45ac39e8d120a",
-        "src/main/kotlin/com/thalovant/sdk/Transport.kt": "5f46a4a26baef7d720370e7e38a4c3ab96f373ff965bbcb60e5f614b6600aa03"
+        "src/main/kotlin/com/thalovant/sdk/Transport.kt": "d83c0680d825070376aa05d4c02d93d920764c0373218f053ffc68ef93487530"
       },
       "reason": "onHive() over the five hive kinds and propagate/escalate/broadcast, run against the shared mesh vectors.",
       "status": "required",
@@ -250,10 +250,10 @@
     },
     "refusal": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Client.kt": "b26df09fab78894ea375bf2a12c4db583a4972039372f95938db3debc1bca1bc",
+        "src/main/kotlin/com/thalovant/sdk/Client.kt": "0d2107c69a0c6c4c1201be6cd486e2f9f996f215a5de9e0efdc9b9af5248c6dc",
         "src/main/kotlin/com/thalovant/sdk/Errors.kt": "78c94c778bfe50d8e3c5853810d940099bbe9b027035d700c063822ae9092ff2",
         "src/main/kotlin/com/thalovant/sdk/Runtime.kt": "9f756687dda027f31c4f29f24680e4d1fb0eca3d2e56a954117b4d2d86f784f1",
-        "src/main/kotlin/com/thalovant/sdk/Session.kt": "58bc65bdf3ca09adea95442ffcc3f7e82f4ec133817a0a00a38684679b37470d"
+        "src/main/kotlin/com/thalovant/sdk/Session.kt": "b1338fb66f464acc6dca9c2ff0df83d818f322beffd82ad9cfc47d6a29e9a970"
       },
       "reason": "failureError() and refusalBelongsToAsk() in Errors.kt, used by ask() in Client.kt, which counts asks, queries and fire-and-forget utterances inside the shared grace window -- recorded once connected and immediately before the publish, and kept when the publish throws. Run against the shared refusal vectors; TransportTest drives denials over the real transport and RuntimeTest covers an ask beside a query and beside a fire-and-forget send. 0.10.0: Errors.kt makes ThalovantApiException.errorCode settable internally for browser-login; failureError and refusalBelongsToAsk are unchanged; re-run against the refusal vectors, results unchanged. 0.11.3: ask() in Client.kt and query() in Runtime.kt throw ThalovantNoReplyException (Errors.kt), a ThalovantTimeoutException, only when the hub finished the request with nothing said; a deadline stays the plain timeout; HubSession in Session.kt keeps its link on it. Every case of no-reply-vectors.json is run by NoReplyVectorsTest, bus and query, and the refusal vectors were re-run unchanged.",
       "status": "required",
@@ -272,13 +272,13 @@
     },
     "runtime": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Client.kt": "b26df09fab78894ea375bf2a12c4db583a4972039372f95938db3debc1bca1bc",
-        "src/main/kotlin/com/thalovant/sdk/Constants.kt": "807f6b54783ccdf35e5dd145a6000f665b3ba5d9b3adb48b1043e0ba2c287f91",
+        "src/main/kotlin/com/thalovant/sdk/Client.kt": "0d2107c69a0c6c4c1201be6cd486e2f9f996f215a5de9e0efdc9b9af5248c6dc",
+        "src/main/kotlin/com/thalovant/sdk/Constants.kt": "fdaf343c8a1d1ee9218deefe962051c97ffc1d42cbbbbe99da71a0bd8e5d4f5a",
         "src/main/kotlin/com/thalovant/sdk/Events.kt": "83efd1aab73ec51dad082bd260d99693dcf6471ef6c04f4060f45ac39e8d120a",
         "src/main/kotlin/com/thalovant/sdk/RequestHelpers.kt": "37fc494dce2963695531a85e05c188eb773ca6706ae34f2a3559981d3268b6f0",
         "src/main/kotlin/com/thalovant/sdk/Runtime.kt": "9f756687dda027f31c4f29f24680e4d1fb0eca3d2e56a954117b4d2d86f784f1",
-        "src/main/kotlin/com/thalovant/sdk/Session.kt": "58bc65bdf3ca09adea95442ffcc3f7e82f4ec133817a0a00a38684679b37470d",
-        "src/main/kotlin/com/thalovant/sdk/Transport.kt": "5f46a4a26baef7d720370e7e38a4c3ab96f373ff965bbcb60e5f614b6600aa03"
+        "src/main/kotlin/com/thalovant/sdk/Session.kt": "b1338fb66f464acc6dca9c2ff0df83d818f322beffd82ad9cfc47d6a29e9a970",
+        "src/main/kotlin/com/thalovant/sdk/Transport.kt": "d83c0680d825070376aa05d4c02d93d920764c0373218f053ffc68ef93487530"
       },
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. HiveMind #251/#252 only changes the Python upstream client dispatcher; this consumer uses native single-dispatch transports (MCP delegates to the Node SDK), or caller-owned frame parsing in embedded C. No Python HiveMind bus dependency or slave-protocol reinjection exists here. Python now requires fixed upstream 1.1.9a1 and removes its identity-based suppression; equal independent native frames remain distinct. Reply claim metadata follows the Python string-ID contract, with first-seen ordering, case-sensitive fallback stages and legacy unstamped success. Invalid non-string stamps are ignored. Embedded C exposes bounded extraction and claim classification while its caller retains ordered IDs. A skill may now positively assert a genuine claim from the fallback tier via a literal `true` under `THALOVANT_CLAIMED_META_KEY` (`thalovant_claimed`) in its own `speak` event's `meta` object; `ThalovantReply.claimed` checks it after the handled/ok/no-failure gate, so it can only ever turn a would-be false into true, and a reply that never sets it is judged exactly as before. The scan is restricted to that speak event alone (`ThalovantEvents.SPEAK`/`OVOS_UTTERANCE_SPEAK`), never any other correlated event the reply collected, so a correlated `ovos.utterance.handled` carrying the same meta shape cannot assert a claim (0.9.2). ask grants a single 45 s grace on matching marked queue progress for a default request. Explicit limits are preserved. Python scoped conversations now retain the same omitted ask budget as direct calls. No wire or consumer behavior change. A send returns only once the hub is known to hold the session it was written on (0.11.9): HiveMindWssTransport.sendHiveFrame writes the frame once and waits for a KK handshake, an authenticated hub frame, the link still open 750 ms after the handshake, or its end, and raises the refusal (the caller's own close ends the wait without an error); connect and healthcheck wait for a dial another call is running; a close with no status is read as the refusal it is. SentMeansAcceptedTest runs every public send against a hub that reads the frame and then closes.",
       "status": "required",
@@ -296,14 +296,15 @@
     },
     "session": {
       "implementation": {
-        "src/main/kotlin/com/thalovant/sdk/Question.kt": "bcf8348c98f1f68e199612a37cb4774c68bd3860a0593316329c64b3386c051a",
-        "src/main/kotlin/com/thalovant/sdk/Session.kt": "58bc65bdf3ca09adea95442ffcc3f7e82f4ec133817a0a00a38684679b37470d"
+        "src/main/kotlin/com/thalovant/sdk/Question.kt": "9115ea2c1904503b7fc11c494ff388d05edf1da0bc1dca5ec9fc8a3ebfcdee29",
+        "src/main/kotlin/com/thalovant/sdk/Session.kt": "b1338fb66f464acc6dca9c2ff0df83d818f322beffd82ad9cfc47d6a29e9a970"
       },
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The connected-client factory owns failed connection cleanup; Python performs that dial internally and retains failed retirement before replacement. HubSession.run keeps the link by the same policy as the reference's AsyncHubSession.run, and reply never waits behind a running ask (HomeLinkSessionTest).",
       "status": "required",
       "tests": {
         "src/test/kotlin/com/thalovant/sdk/HomeLinkSessionTest.kt": "b5d10523a21ad87b76d4033a8f1a1a6a9e6d1f70cfc0d909ae301d182fccb5b6",
         "src/test/kotlin/com/thalovant/sdk/QuestionOverADroppedLinkTest.kt": "6fb94adc94e68f5bf34fcd074a9dbe7f910e34df1125970a21ee775a37397865",
+        "src/test/kotlin/com/thalovant/sdk/QuestionRecoveryTest.kt": "1613eaa57f864f534292c3edca98b81c19a410fd80b37d9a7e74be65b851d496",
         "src/test/kotlin/com/thalovant/sdk/SessionInventoryTest.kt": "8564690078ffb87b9f93ad2c93df7bbef16c5328a2b99be82791c42f19e6073a"
       }
     }
