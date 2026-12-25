@@ -81,6 +81,9 @@ class Parity0142Test {
             "https://zoe:pw@host.example\\path@x" to "https://host.example\\path@x",
             "mqtt://zoe:pw\\@host.example/x" to "mqtt://host.example/x",
             "mqtts://zoe:pw\\@host.example" to "mqtts://host.example",
+            "mqtt:\\\\zoe:pw@host.example" to "mqtt:\\\\host.example",
+            // No `://`: a path, not a URL.
+            "C:\\Users\\zoe@example.com" to "C:\\Users\\zoe@example.com",
             // A special scheme needs no slash; any other scheme still needs one.
             "https:zoe:pw@host.example" to "https:host.example",
             "WSS:zoe:pw@host.example:8443/x?q=1" to "WSS:host.example:8443/x?q=1",

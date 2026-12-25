@@ -286,6 +286,8 @@ public class HubSession(connect: suspend () -> ThalovantClient,
         catch(error: ThalovantRuntimeException) { throw error }
         catch(error: ThalovantNoReplyException) { throw error }
         catch(error: Exception) {
+            // Nothing was sent and the link is up: it stays, for the calls beside and after this one.
+            if (question?.heldBack == true && alive(connected)) throw error
             // The client waited a whole window in vain; the session does not wait another.
             if (question?.wait?.ranOut == true) linkProven = false
             cleanupAfterFailure(error);throw error
@@ -300,7 +302,10 @@ public class HubSession(connect: suspend () -> ThalovantClient,
         return call(question) {
             // Time spent getting the link back is the question's own time.
             val left = if (budget <= 0) budget else minOf((deadline - System.nanoTime()) / 1_000_000, budget)
-            if (budget > 0 && left <= 0) throw ThalovantTimeoutException("The link to the hub did not come back in time; the question was not sent.")
+            if (budget > 0 && left <= 0) {
+                question.heldBack = true
+                throw ThalovantTimeoutException("The link to the hub did not come back in time; the question was not sent.")
+            }
             it.askWithin(text,left,lang,sessionId,requestId,context,replySettleMs,emptyReplyWaitMs,implicit,question)
         }
     }

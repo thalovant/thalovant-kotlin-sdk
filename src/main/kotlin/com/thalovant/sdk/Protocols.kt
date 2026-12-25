@@ -240,8 +240,8 @@ private val SPECIAL_SCHEMES = setOf("http", "https", "ws", "wss", "ftp", "file")
  * Only the userinfo (up to the authority's last `@`) is cut, so the host is kept as written:
  * a port that is no number, an empty host or a broken IPv6 literal does not make the value
  * unparseable and so unredacted, and nothing gains or loses a trailing slash. A backslash
- * ends the authority only for a special scheme (or none written); for any other
- * (`mqtt://user:pw\@host`) it is part of the userinfo. A copy without tabs and newlines is
+ * ends the authority for a special scheme (or none written) and in what has no `://`
+ * (`C:\dir\zoe@host` is a path); in any other (`mqtt://user:pw\@host`) it is part of the userinfo. A copy without tabs and newlines is
  * read too, as the WHATWG URL parser drops them; it only locates the credentials, and the cut
  * is made in the original text, so the rest stays as written. A value with no userinfo, or
  * that is no URL, is returned exactly as given. As thalovant-python-sdk 0.14.2's
@@ -266,8 +266,8 @@ internal fun redactEndpointCredentials(endpoint: String): String {
 
 /**
  * The range of the `user:password@` of [value]'s authority, from the authority's start to its
- * last `@`. `/`, `?` and `#` end the authority for every scheme, a backslash only for a
- * special one.
+ * last `@`. `/`, `?` and `#` end the authority for every scheme, a backslash for a special one
+ * and where no `://` is written.
  */
 private fun userinfoSpan(value: String): IntRange? {
     val prefix = URL_PREFIX.find(value) ?: return null
@@ -276,11 +276,12 @@ private fun userinfoSpan(value: String): IntRange? {
     // A special scheme needs no slash (`https:user:pw@host` is `https://user:pw@host` to a URL reader);
     // any other scheme needs at least one slash or backslash.
     if (!special && prefix.value.endsWith(":")) return null
+    val backslashEnds = special || "://" !in prefix.value
     val start = prefix.range.last + 1
     var end = start
     while (end < value.length) {
         val c = value[end]
-        if (c == '/' || c == '?' || c == '#' || (special && c == '\\')) break
+        if (c == '/' || c == '?' || c == '#' || (backslashEnds && c == '\\')) break
         end++
     }
     val at = value.substring(start, end).lastIndexOf('@')

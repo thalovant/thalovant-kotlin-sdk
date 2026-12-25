@@ -42,6 +42,10 @@ internal class QuestionRecovery(private val deadlineNanos: Long) {
     var wait: QuestionWait? = null
         private set
 
+    /** The question's time passed before it was written; that says nothing against the link. */
+    @Volatile
+    var heldBack: Boolean = false
+
     fun open(): QuestionWait = wait ?: QuestionWait(deadlineNanos).also { wait = it }
 }
 

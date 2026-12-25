@@ -11,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -19,14 +20,16 @@ import kotlinx.serialization.json.put
 /** One recovery window for a session and its client, and a close that ends it without leaving a connection behind. */
 class QuestionRecoveryTest {
     /** Answers questions, or, once [dying], loses its link for good as a question is about to be written. */
-    private class Link(private val dying: Boolean) : HiveMindRuntimeTransport {
+    private class Link(private val dying: Boolean, private val dialMs: Long = 0) : HiveMindRuntimeTransport {
         override var connected = false
         override val handshakeComplete get() = connected
         val questions = AtomicInteger()
+        var writing: Mutex? = null
         private var gone = false
         private var listener: ((ThalovantEvent) -> Unit)? = null
         override suspend fun connect(timeoutMs: Long) {
             if (gone) throw ThalovantConnectionException("The hub is away.")
+            delay(dialMs)
             connected = true
         }
         override suspend fun disconnect() { connected = false }
@@ -36,6 +39,7 @@ class QuestionRecoveryTest {
         }
         override suspend fun emitBus(eventType: String, data: JsonObject, context: JsonObject) {
             questions.incrementAndGet()
+            writing?.withLock { }
             if (dying) {
                 gone = true
                 connected = false
@@ -87,6 +91,50 @@ class QuestionRecoveryTest {
         val began = System.nanoTime()
         assertFailsWith<ThalovantConnectionException> { session.ask("second", timeoutMs = 25_000) }
         assertTrue(since(began) < 2_500, "the question after a spent window took ${since(began)} ms")
+        session.close()
+    }
+
+    @Test
+    fun `a question whose window ends as the link comes back leaves the link up`(): Unit = runBlocking {
+        val first = Link(dying = false)
+        // Up again inside the window, ready to write only after it.
+        val second = Link(dying = false, dialMs = 1_500)
+        var builds = 0
+        var lost = 0L
+        val session = HubSession(connect = {
+            builds++
+            if (builds > 1 && since(lost) < 5_000) throw ThalovantConnectionException("The hub is away.")
+            if (second.connected) error("the live link was replaced")
+            clientOver(if (first.questions.get() == 0) first.also { it.connect(1_000) } else second)
+        }, warm = false)
+        session.ask("first", timeoutMs = 25_000)
+        first.connected = false
+        lost = System.nanoTime()
+        assertFailsWith<ThalovantConnectionException> { session.ask("second", timeoutMs = 25_000) }
+        assertEquals(0, second.questions.get())
+        assertTrue(second.connected, "the link that came back was dropped")
+        session.ask("third", timeoutMs = 25_000)
+        assertEquals(1, second.questions.get())
+        session.close()
+    }
+
+    @Test
+    fun `a question that expired in the queue is not sent and leaves the link up`(): Unit = runBlocking {
+        val link = Link(dying = false)
+        val writing = Mutex(locked = true)
+        link.writing = writing
+        var builds = 0
+        val session = HubSession(connect = { builds++; clientOver(link).also { it.connect() } }, warm = false)
+        val ahead = async(Dispatchers.Default) { session.ask("ahead", timeoutMs = 25_000) }
+        while (link.questions.get() == 0) delay(10)
+        val late = async(Dispatchers.Default) { runCatching { session.ask("late", timeoutMs = 200) } }
+        delay(500)
+        writing.unlock()
+        ahead.await()
+        assertTrue(late.await().exceptionOrNull() is ThalovantTimeoutException)
+        session.ask("next", timeoutMs = 25_000)
+        assertEquals(1, builds, "the healthy link was dropped")
+        assertEquals(2, link.questions.get())
         session.close()
     }
 

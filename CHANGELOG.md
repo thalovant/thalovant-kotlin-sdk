@@ -5,10 +5,11 @@
 Review findings on earlier pull requests that were still true.
 
 - **One recovery window of 6 seconds per question.** When a `HubSession` had waited for its link and the new link died before the question was written, `ThalovantClient.ask()` waited up to 6 seconds more. It now has only what the session left. When the client spends the whole window in vain, the session's next question fails at once instead of waiting again.
+- **A question that was never sent leaves the link up.** When its time ran out behind another call, or just as the link came back, the session closed a healthy connection, and with it whatever other calls were using it.
 - **`close()` leaves no connection behind.** A question's reconnect that was still queued behind another dial when the client closed made its connection afterwards, and the question could be sent on it. It now makes none. A question ended by `close()` no longer closes a connection a later `connect()` opened.
 - **Redaction sees a URL behind leading control characters.** `\0https://user:pw@host`, or a form feed in front, kept its password in `asJson()`. Characters U+0000 to U+0020 before a URL are now looked past, as URL readers do, and stay in the output.
 - **The MQTT `endpoint` of an identity printed without secrets** loses its `user:password@`, as `default_master` already did.
-- **Redaction keeps the text beside the login.** When a URL holds tabs or newlines, a tab right after the `@` stays and one right before the user goes.
+- **Redaction keeps the text beside the login.** When a URL holds tabs or newlines, a tab right after the `@` stays and one right before the user goes. A Windows path such as `C:\Users\zoe@example.com` is no longer cut.
 
 Tests: `QuestionRecoveryTest`, `Parity0142Test`.
 

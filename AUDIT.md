@@ -4,7 +4,7 @@
 
 - **Where.** `HubSession.ask()` (`Session.kt`) opened a window its client knew nothing of; `QuestionRecovery` (`Question.kt`) now carries one through both. A dial waiting on `connectMutex` (`Transport.kt`) did not know its client had closed; it is now asked under the same lock `hangUp()` takes. Test: `QuestionRecoveryTest`.
 - **Fixed.** The gap noted on 2026-12-15 below, a leading control character that hides a URL from the redaction (`URL_PREFIX`, `Protocols.kt`; `Parity0142Test`). The Python reference still misses the form without slashes (`\0https:user:pw@host`).
-- **Open.** `HubSession.ask()` waits for the call before it with no bound of its own (`call`, `Session.kt`). A question whose `timeoutMs` passed meanwhile is not sent, but it fails only at its turn, and the session then drops its link.
+- **Open.** `HubSession.ask()` waits for the call before it with no bound of its own (`call`, `Session.kt`). A question whose `timeoutMs` passed meanwhile is not sent and leaves the link up, but it fails only at its turn.
 - **Open.** A `timeoutMs` under about 260 ms leaves no time to wait for a dropped link, so such a question fails at its first failed attempt (`QuestionWait.until`). The Python reference does the same, so it is to be changed there first.
 - **Open.** Every connection takes a new session id (`helloMessage`, `Transport.kt`), so what a hub sends later, such as a reminder, is lost once the client has reconnected. Python 0.14.0 has an option for it, `hub_session_id`; this SDK does not (raised by CodeRabbit on #64). It is a feature to port, not part of these fixes; see `SUGGESTIONS.md`.
 

@@ -597,6 +597,7 @@ public class ThalovantClient(
                 while (true) {
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     if (question.wait?.let { it.expired() || stopped() } == true) {
+                        question.heldBack = !stopped()
                         throw ThalovantConnectionException("The link to the hub did not come back in time to send the question.")
                     }
                     try {
