@@ -1,12 +1,12 @@
 # Audit
 
-## 2026-12-25 - Fixed in 0.11.10: a second recovery window, and a connection made after close(); open: the hub session id
+## 2026-12-25 - Fixed in 0.11.10: a second recovery window, and a connection made after close()
 
 - **Where.** `HubSession.ask()` (`Session.kt`) opened a window its client knew nothing of; `QuestionRecovery` (`Question.kt`) now carries one through both. A dial waiting on `connectMutex` (`Transport.kt`) did not know its client had closed; it is now asked under the same lock `hangUp()` takes. Test: `QuestionRecoveryTest`.
 - **Fixed.** The gap noted on 2026-12-15 below, a leading control character that hides a URL from the redaction (`USERINFO`, `Protocols.kt`; `Parity0142Test`). A question's timeout now covers the wait for the session, a slow close of a dead link and the wait for the send queue (`HubSession.call`, `SendPlace` in `Question.kt`; `QuestionDeadlineTest`).
 - **Open.** A `connect` passed to `HubSession` that ignores cancellation can still hold a question past its timeout.
 - **Open.** A `timeoutMs` under about 260 ms leaves no time to wait for a dropped link, so such a question fails at its first failed attempt (`QuestionWait.until`). Kept: it is the same in every SDK, and a pause that short has no room for a redial.
-- **Open.** Every connection takes a new session id (`helloMessage`, `Transport.kt`), so what a hub sends later, such as a reminder, is lost once the client has reconnected. Python 0.14.0 has an option for it, `hub_session_id`; this SDK does not (raised by CodeRabbit on #64). It is a feature to port, not part of these fixes; see `SUGGESTIONS.md`.
+- **Fixed in 0.12.0.** Every connection took a new session id, so what a hub sent later, such as a reminder, was lost once the client had reconnected (raised by CodeRabbit on #64). `hubSessionId` (`ThalovantClient`, `HiveMindWssTransport`) keeps one; `HubSessionIdTest`. Still open, on the hub's side: a client back before the hub has noticed that its old link died is renamed for as long as that connection lasts.
 
 ## 2026-12-24 - Fixed in 0.11.9: a send reported as done on a connection the hub refused
 

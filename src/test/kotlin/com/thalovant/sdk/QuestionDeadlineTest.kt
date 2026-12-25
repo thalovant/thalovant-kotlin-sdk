@@ -113,6 +113,13 @@ class QuestionDeadlineTest {
         own.standInLine()
         own.leaveLine()
         assertFalse(own.heldBack)
+
+        // This SDK's own asks its place before it writes: given up in between, nothing goes out.
+        val gated = QuestionRecovery(System.nanoTime() + 20_000L * 1_000_000)
+        val place = gated.standInLine(gated = true)
+        gated.leaveLine()
+        assertTrue(gated.heldBack)
+        assertFailsWith<kotlinx.coroutines.CancellationException> { place.admit() }
     }
 
     @Test

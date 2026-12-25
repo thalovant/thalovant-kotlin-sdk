@@ -393,6 +393,18 @@ internal fun contextWithCorrelation(
     return JsonObject(next)
 }
 
+private val HUB_SESSION_ID = Regex("[A-Za-z0-9._-]{1,128}")
+
+/** A caller's own hub session id, refused when a hub could not use it as a name. */
+internal fun checkedHubSessionId(id: String): String {
+    // "default" is the hub's own session, and "::" separates the parts of the
+    // name a hub files the connection under.
+    require(id != "default" && HUB_SESSION_ID.matches(id)) {
+        "A hub session id is 1 to 128 ASCII letters, digits, dots, hyphens or underscores, and not 'default'."
+    }
+    return id
+}
+
 internal fun sessionIdFromContext(context: JsonObject?): String? {
     val session = context?.get("session").asObjectOrNull()
     return optionalStringRaw(session?.get("session_id")) ?: optionalStringRaw(context?.get("session_id"))

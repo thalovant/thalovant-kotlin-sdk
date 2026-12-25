@@ -101,6 +101,31 @@ public class HiveMindWssTransport(
         noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
     ) : this(identity, userAgent, httpClient, noiseStore, DEFAULT_ACCEPTANCE_WINDOW_MS)
 
+    /**
+     * A transport whose every connection gives the hub the same session id;
+     * see [hubSessionId]. Throws [IllegalArgumentException] for an id a hub
+     * could not use.
+     */
+    public constructor(
+        identity: ThalovantIdentity,
+        userAgent: String = DEFAULT_USER_AGENT,
+        httpClient: OkHttpClient? = null,
+        noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
+        acceptanceWindowMs: Long = DEFAULT_ACCEPTANCE_WINDOW_MS,
+        hubSessionId: String,
+    ) : this(identity, userAgent, httpClient, noiseStore, acceptanceWindowMs) {
+        this.hubSessionId = checkedHubSessionId(hubSessionId)
+    }
+
+    /**
+     * The session id every connection of this transport gives the hub, or null
+     * when each takes a new one. A hub sends what it has to say later, such as
+     * a reminder, to the connection that asked, by a name made of [userAgent]
+     * and this id: with both kept, it still arrives after a reconnect.
+     */
+    public var hubSessionId: String? = null
+        private set
+
     private val client: OkHttpClient = httpClient ?: defaultClient
     private val listeners = CopyOnWriteArrayList<(ThalovantEvent) -> Unit>()
     private val hiveListeners = CopyOnWriteArrayList<(JsonObject) -> Unit>()
@@ -522,13 +547,16 @@ public class HiveMindWssTransport(
     }
 
     override suspend fun emitBus(eventType: String, data: JsonObject, context: JsonObject) {
+        // A message that names no session of its own belongs to the kept one.
+        val named = hubSessionId?.takeIf { sessionIdFromContext(context) == null }
+            ?.let { contextWithCorrelation(context, sessionId = it, siteId = identity.siteId) } ?: context
         sendHiveFrame(
             hiveMessage(
                 "bus",
                 buildJsonObject {
                     put("type", eventType)
                     put("data", data)
-                    put("context", context)
+                    put("context", named)
                 },
             ),
         )
@@ -681,7 +709,7 @@ public class HiveMindWssTransport(
         "hello",
         buildJsonObject {
             put("pubkey", identity.publicKey ?: "")
-            put("session", buildJsonObject { put("session_id", "thalovant-kotlin-${UUID.randomUUID()}") })
+            put("session", buildJsonObject { put("session_id", hubSessionId ?: "thalovant-kotlin-${UUID.randomUUID()}") })
             put("site_id", identity.siteId)
         },
     )
