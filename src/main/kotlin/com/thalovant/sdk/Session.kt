@@ -1,6 +1,7 @@
 package com.thalovant.sdk
 
 import java.net.URI
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.logging.Logger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -194,6 +195,9 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     private val closing = CompletableDeferred<Unit>()
     private val linkUp = MutableStateFlow(false)
     internal val supervisor = LinkSupervisor(policy)
+    /** The looks of each [run] under way. */
+    private val moving = CopyOnWriteArrayList<Moves>()
+    private val beforeDial: suspend () -> Unit = { for (moves in moving) moves.dialling() }
 
     /**
      * Whether a client is held and its link came up, as it changes: `true`
@@ -217,7 +221,7 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     // The close runs on a scope of its own: a caller that gives up on a slow
     // one leaves it running, and the next call waits for it before dialling.
     private suspend fun cleanup(byCaller: Boolean = false) {
-        synchronized(lock) {
+        val ending = synchronized(lock) {
             val old = retired ?: return
             retiring ?: closings.async {
                 try {
@@ -225,8 +229,23 @@ public class HubSession(connect: suspend () -> ThalovantClient,
                     synchronized(lock) { retired = null }
                 } finally { synchronized(lock) { retiring = null } }
             }.also { retiring = it }
-        }.await()
+        }
+        try {
+            ending.await()
+        } catch (cancelled: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            throw IllegalStateException("Hub session is closed", cancelled) // close() cut it short, not this caller
+        }
     }
+    /** The close of an old link still under way gets [leftCloseMs] once the session closes, then is cancelled itself. */
+    private suspend fun endLeftClose() {
+        val left = synchronized(lock) { retiring } ?: return
+        if (withTimeoutOrNull(leftCloseMs) { left.join(); true } != null) return
+        synchronized(lock) { if (retiring === left) retired = null }
+        left.cancel()
+        withTimeoutOrNull(LEFT_CANCEL_MS) { left.join() }
+    }
+    internal var leftCloseMs: Long = 5_000
     private suspend fun drop(byCaller: Boolean = false) {
         synchronized(lock) {
             if (client != null) { retired=client; client=null }
@@ -238,9 +257,11 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     private suspend fun ensure(question: QuestionRecovery? = null): ThalovantClient {
         synchronized(lock) { check(!closed) { "Hub session is closed" }; client?.let { return it } }
         cleanup()
+        beforeDial()
         var fresh: ThalovantClient? = null
         try {
             fresh=build()
+            fresh.beforeDial=beforeDial // a question can make this client dial again by itself
             currentCoroutineContext().ensureActive()
             synchronized(lock) {
                 check(!closed) { "Hub session is closed" }
@@ -376,18 +397,20 @@ public class HubSession(connect: suspend () -> ThalovantClient,
      */
     public suspend fun reply(event: ThalovantEvent,msgType: String,data: JsonObject=EMPTY_JSON_OBJECT,context: JsonObject=EMPTY_JSON_OBJECT) {
         val live = synchronized(lock) { check(!closed) { "Hub session is closed" }; client }
-        val held = live?.takeIf(::alive)
-        val target = held ?: scope.async {
+        val (target, up) = if (live != null && alive(live)) live to true else scope.async {
             busy.withLock {
                 val current = synchronized(lock) { client }
                 if (current != null && !alive(current)) drop()
-                ensure()
+                ensure().let { it to alive(it) }
             }
         }.await()
         // A client dropped meanwhile is not the session's any more, and must not dial again.
-        target.reply(event, msgType, data, context, dials = held == null)
-        // A reply that went out is a link that is up, as a connect is.
-        synchronized(supervisor) { supervisor.after(LinkOutcome.UP, clock()) }
+        target.reply(event, msgType, data, context, dials = !up)
+        // A reply that went out is a link that is up, as a connect is; one on
+        // a link left meanwhile says nothing of the next.
+        synchronized(lock) {
+            if (client === target) synchronized(supervisor) { supervisor.after(LinkOutcome.UP, clock()) }
+        }
     }
 
     /**
@@ -445,25 +468,41 @@ public class HubSession(connect: suspend () -> ThalovantClient,
      */
     public suspend fun run(): Unit = runWatching(Moves())
 
-    internal suspend fun runWatching(moves: Moves) {
-        moves.settle()
+    internal suspend fun runWatching(moves: Moves): Unit = coroutineScope {
+        moves.look()
+        moving += moves
+        // Beside everything else, so that a sleep during a dial is seen too.
+        val looking = launch { moves.keepLooking() }
+        try {
+            keepUp(moves)
+        } finally {
+            looking.cancel()
+            moving -= moves
+        }
+    }
+
+    private suspend fun keepUp(moves: Moves) {
         while (!isClosed()) {
+            moves.look()
+            val seen = moves.seen.value
             val current = synchronized(lock) { client }
             if (current != null && alive(current)) {
-                val moved = moves.during(millis(policy.probeSeconds)) { awaitDrop(current) }
+                if (moves.leftBehind) {
+                    leave(current, moves)
+                    continue
+                }
+                awaitAny(policy.probeSeconds, { awaitDrop(current) }, { moves.seen.first { it != seen } })
                 if (isClosed()) return
                 if (!alive(current)) {
                     log.fine { "hub link: dropped" }
-                    busy.withLock { if (synchronized(lock) { client } === current) drop() }
+                    // A question can have brought it up again meanwhile.
+                    busy.withLock { if (synchronized(lock) { client } === current && !alive(current)) drop() }
                     decide(LinkOutcome.DROPPED)
-                } else if (moved) {
-                    leave(current)
                 }
                 continue
             }
-            moves.settle()
             val decision = try {
-                moves.dialling { connect() }
+                connect()
                 continue
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -490,11 +529,25 @@ public class HubSession(connect: suspend () -> ThalovantClient,
                 beforeFailedAttemptDecision?.invoke()
                 decideFailed(LinkOutcome.FAILED) ?: continue
             }
-            log.fine { "hub link: next attempt in ${decision.waitSeconds}s" }
-            if (decision.waitSeconds > 0 && moves.during(millis(decision.waitSeconds)) { awaitLinkOrClose() }) {
-                synchronized(supervisor) { supervisor.moved() }
+            moves.look()
+            val before = moves.seen.value
+            // It moved during the attempt, which says nothing of here.
+            if (moves.leftBehind) {
+                startAfresh()
+                continue
             }
+            log.fine { "hub link: next attempt in ${decision.waitSeconds}s" }
+            // A link another call brings up meanwhile is one to watch.
+            awaitAny(decision.waitSeconds, { connected.first { it } }, { moves.seen.first { it != before } })
+            moves.look()
+            if (moves.seen.value != before) startAfresh()
         }
+    }
+
+    /** The ladders of [run] and of [warm], after a move. */
+    private fun startAfresh() {
+        synchronized(supervisor) { supervisor.moved() }
+        synchronized(lock) { retryAt = 0.0; retryWait = policy.retrySeconds }
     }
 
     private fun decide(outcome: LinkOutcome): LinkDecision = synchronized(supervisor) { supervisor.after(outcome, clock()) }
@@ -531,26 +584,27 @@ public class HubSession(connect: suspend () -> ThalovantClient,
         }
     }
 
-    /** Returns when another call brought a link up, for [run] to watch, or the session closes. */
-    private suspend fun awaitLinkOrClose(): Unit = coroutineScope {
-        val up = launch { connected.first { it } }
-        select<Unit> {
-            closing.onAwait {}
-            up.onJoin {}
+    /** Until one of [ends] returns, [seconds] pass, or the session closes. */
+    private suspend fun awaitAny(seconds: Double, vararg ends: suspend () -> Unit) {
+        withTimeoutOrNull(millis(seconds)) {
+            val waiting = ends.map { launch { it() } }
+            select<Unit> {
+                closing.onAwait {}
+                for (end in waiting) end.onJoin {}
+            }
+            for (end in waiting) end.cancel()
         }
-        up.cancel()
     }
 
     /**
      * Drops [behind], whose link the computer moved away from, once the calls
-     * under way on it are over; not when that link was replaced meanwhile, and
-     * not once the session closes, which sees to it itself.
+     * under way on it are over; not when one of them brought up another link
+     * meanwhile, and not once the session closes, which sees to it itself.
      */
-    private suspend fun leave(behind: ThalovantClient): Unit = coroutineScope {
-        val link = linkOf(behind)
+    private suspend fun leave(behind: ThalovantClient, moves: Moves): Unit = coroutineScope {
         val leaving = launch {
             busy.withLock {
-                if (synchronized(lock) { client } !== behind || linkOf(behind) !== link) return@withLock
+                if (synchronized(lock) { client } !== behind || !moves.leftBehind) return@withLock
                 log.fine { "hub link: replaced, the computer slept or changed network" }
                 try {
                     drop()
@@ -570,11 +624,11 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     private fun linkOf(client: ThalovantClient): Deferred<Throwable>? =
         (client.transport as? HiveMindWssTransport)?.linkEnded()
 
-    /** Terminal close waits for admitted work before retiring the connection. */
+    /** Terminal close waits for admitted work before retiring the connection; a few seconds only for an old link's. */
     public suspend fun close() {
         synchronized(lock) { closed=true }
         closing.complete(Unit)
-        try { busy.withLock { drop(byCaller = true);synchronized(lock) { listeners.clear() } } }
+        try { endLeftClose();busy.withLock { drop(byCaller = true);synchronized(lock) { listeners.clear() } } }
         finally { scope.cancel() }
     }
 
@@ -583,6 +637,8 @@ public class HubSession(connect: suspend () -> ThalovantClient,
 
         /** How often [awaitDrop] looks at a transport that cannot say it dropped. */
         const val LINK_POLL_MS: Long = 250
+        /** For a cancelled close to end; one that blocks its thread does not. */
+        const val LEFT_CANCEL_MS: Long = 250
 
         fun millis(seconds: Double): Long = (seconds * 1_000).toLong().coerceAtLeast(1)
     }

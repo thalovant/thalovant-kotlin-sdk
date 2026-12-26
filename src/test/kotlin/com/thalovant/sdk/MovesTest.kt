@@ -5,7 +5,10 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,13 +16,14 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -43,7 +47,7 @@ class MovesTest {
         @Volatile var address: InetAddress? = null
         @Volatile var wallMs = 0L
         val looks = AtomicInteger()
-        fun moves(lookMs: Long = look) = Moves(lookMs, { wallMs }) { looks.incrementAndGet(); address to null }
+        fun moves(lookMs: Long = look) = Moves(lookMs, { wallMs }) { (address to null).also { looks.incrementAndGet() } }
     }
 
     /** A hub that answers a question when the test says so, and may be slow or fail to hang up. */
@@ -51,16 +55,32 @@ class MovesTest {
         @Volatile override var connected = false
         override val handshakeComplete: Boolean get() = connected
         @Volatile var closeError: Exception? = null
+
+        /** Holds the close until it completes. */
+        @Volatile var closeHold: CompletableDeferred<Unit>? = null
+        @Volatile var closeCancelled = false
+        val heardBy: Int get() = listeners.size
+
+        /** Holds what is sent until it completes. */
+        @Volatile var hold: CompletableDeferred<Unit>? = null
         val questions = CopyOnWriteArrayList<JsonObject>()
         val sent = CopyOnWriteArrayList<String>()
         private val listeners = CopyOnWriteArrayList<(ThalovantEvent) -> Unit>()
         override suspend fun connect(timeoutMs: Long) { connected = true }
         override suspend fun disconnect() {
             closeError?.let { closeError = null; throw it }
+            try {
+                closeHold?.await()
+            } catch (cancelled: CancellationException) {
+                closeCancelled = true
+                throw cancelled
+            }
             connected = false
         }
         override suspend fun emitBus(eventType: String, data: JsonObject, context: JsonObject) {
-            if (eventType == ThalovantEvents.RECOGNIZER_LOOP_UTTERANCE) questions += context else sent += eventType
+            if (eventType == ThalovantEvents.RECOGNIZER_LOOP_UTTERANCE) { questions += context; return }
+            sent += eventType
+            hold?.await()
         }
         override fun addBusListener(listener: (ThalovantEvent) -> Unit): ThalovantSubscription {
             listeners += listener
@@ -73,23 +93,40 @@ class MovesTest {
     }
 
     private inner class Link(policy: HubSessionPolicy = slow, private val fails: () -> Boolean = { false },
-        private val dialling: suspend () -> Unit = {}) {
+        private val dialling: suspend () -> Unit = {}, private val refuses: () -> Boolean = { false },
+        clock: () -> Double = { System.nanoTime() / 1e9 }) {
         val built = CopyOnWriteArrayList<Wire>()
+        val clients = CopyOnWriteArrayList<ThalovantClient>()
         val tries = AtomicInteger()
+
+        /** Attempts that failed, counted as they do. */
+        val failures = AtomicInteger()
         val session = HubSession(
             connect = {
                 tries.incrementAndGet()
                 dialling()
-                if (fails()) throw ThalovantConnectionException("no way out")
+                if (refuses() || fails()) {
+                    failures.incrementAndGet()
+                    throw if (refuses()) ThalovantIdentityException("not admitted") else ThalovantConnectionException("no way out")
+                }
                 val wire = Wire()
                 ThalovantClient(identity, transport = wire, replySettleMs = 0, emptyReplyWaitMs = 0)
-                    .also { it.connect(); built += wire }
+                    .also { it.connect(); built += wire; clients += it }
             },
             policy = policy,
+            clock = clock,
             warm = false,
         )
 
         fun run(scope: CoroutineScope, moves: Moves): Job = scope.launch(Dispatchers.Default) { session.runWatching(moves) }
+
+        /** The one link stays over the next looks. */
+        suspend fun keptOver(computer: Computer) {
+            val looks = computer.looks.get()
+            eventually { computer.looks.get() >= looks + 4 }
+            assertEquals(1, built.size)
+            assertTrue(built[0].connected)
+        }
 
         fun up(links: Int): Boolean = built.size == links && session.connected.value
 
@@ -156,7 +193,6 @@ class MovesTest {
         // The look would end long after the probe.
         val running = link.run(this, computer.moves(lookMs = 30_000))
         eventually { link.up(1) && computer.looks.get() >= 3 }
-        delay(20)
         computer.wallMs += 3_600_000
         eventually { link.up(2) }
         delay(500)
@@ -224,6 +260,67 @@ class MovesTest {
         computer.address = elsewhere
         eventually { link.up(2) }
         assertFalse(link.built[0].connected, "closed before the next dial")
+        link.end(running, computer)
+    }
+
+    @Test
+    fun `close cancels the close of an old link that never ends`(): Unit = runBlocking {
+        val computer = Computer()
+        val link = Link()
+        link.session.leftCloseMs = 200
+        val running = link.run(this, computer.moves())
+        eventually { link.up(1) }
+        val old = link.built[0]
+        old.closeHold = CompletableDeferred()
+        computer.address = elsewhere
+        eventually { !link.session.held }
+        // Lets go of the session's turn once the close is over, without a link.
+        val asking = async(Dispatchers.Default) { runCatching { link.session.ask("one", timeoutMs = 30_000) } }
+        delay(look * 5)
+        assertFalse(old.closeCancelled)
+
+        withTimeout(2_000) { link.session.close() }
+        assertTrue(old.closeCancelled, "the close itself, not only the wait for it")
+        withTimeout(2_000) { running.join() }
+        assertIs<IllegalStateException>(asking.await().exceptionOrNull())
+        assertEquals(1, link.built.size)
+    }
+
+    @Test
+    fun `a link left behind reaches no handler while it closes`(): Unit = runBlocking {
+        val computer = Computer()
+        val link = Link()
+        val off = link.session.on(ThalovantEvents.SPEAK) {}
+        val running = link.run(this, computer.moves())
+        eventually { link.up(1) }
+        val old = link.built[0]
+        val kept = old.heardBy
+        val closed = CompletableDeferred<Unit>().also { old.closeHold = it }
+        computer.address = elsewhere
+        eventually { !link.session.held }
+        assertEquals(kept - 1, old.heardBy)
+        off.close()
+        closed.complete(Unit)
+        eventually { link.up(2) }
+        assertEquals(kept - 1, link.built[1].heardBy)
+        link.end(running, computer)
+    }
+
+    @Test
+    fun `a link is not taken from under an emit`(): Unit = runBlocking {
+        val computer = Computer()
+        val link = Link()
+        val running = link.run(this, computer.moves())
+        eventually { link.up(1) }
+        val sent = CompletableDeferred<Unit>().also { link.built[0].hold = it }
+        val sending = async(Dispatchers.Default) { link.session.emit("speak") }
+        eventually { link.built[0].sent.size == 1 }
+        computer.address = elsewhere
+        link.keptOver(computer)
+        assertTrue(sending.isActive)
+        sent.complete(Unit)
+        sending.await()
+        eventually { link.up(2) }
         link.end(running, computer)
     }
 
@@ -315,6 +412,7 @@ class MovesTest {
             val replying = async(start = CoroutineStart.UNDISPATCHED) {
                 runCatching { session.reply(ThalovantEvent("ask"), "ask.response") }
             }
+            eventually { computer.looks.get() >= 1 }
             computer.address = elsewhere
             assertIs<ThalovantConnectionException>(replying.await().exceptionOrNull())
             eventually { session.connected.value && hub.attempts.get() == 2 }
@@ -344,15 +442,89 @@ class MovesTest {
         var offline = true
         val link = Link(fails = { offline })
         val running = link.run(this, computer.moves())
-        eventually { link.tries.get() == 1 }
-        delay(look * 2)
+        eventually { link.failures.get() == 1 }
         offline = false
         link.session.connect()
-        delay(look * 5)
-        assertTrue(link.up(1))
+        assertEquals(1, link.built.size)
         computer.address = elsewhere
         eventually { link.up(2) }
         link.end(running, computer)
+    }
+
+    @Test
+    fun `a link another call brought up after the move is kept`(): Unit = runBlocking {
+        val computer = Computer()
+        var offline = true
+        val link = Link(slow.copy(probeSeconds = 0.05), fails = { offline })
+        // No look of the watcher's own, which would dial before the other call.
+        val running = link.run(this, computer.moves(lookMs = 30_000))
+        eventually { link.failures.get() == 1 }
+        offline = false
+        computer.address = elsewhere
+        link.session.connect()
+        link.keptOver(computer)
+
+        // Only a move after its dial leaves it behind.
+        computer.address = null
+        eventually { link.up(2) }
+        link.end(running, computer)
+    }
+
+    @Test
+    fun `a link a question brought up after the move is kept`(): Unit = runBlocking {
+        val computer = Computer()
+        val link = Link(slow.copy(probeSeconds = 0.05))
+        val running = link.run(this, computer.moves(lookMs = 30_000))
+        eventually { link.up(1) }
+        val wire = link.built[0]
+        val asking = async(Dispatchers.Default) { link.session.ask("one", timeoutMs = 30_000) }
+        eventually { wire.questions.size == 1 }
+        computer.address = elsewhere
+        // As a question does whose link went before it was sent.
+        wire.connected = false
+        link.clients[0].openLink()
+        wire.answer(0)
+        assertEquals("answered", asking.await().text)
+        link.keptOver(computer)
+
+        computer.address = null
+        eventually { link.up(2) }
+        link.end(running, computer)
+    }
+
+    @Test
+    fun `a link a question brought up again is not dropped after it`(): Unit = runBlocking {
+        val computer = Computer()
+        val link = Link(slow.copy(probeSeconds = 0.05))
+        val running = link.run(this, computer.moves())
+        eventually { link.up(1) }
+        val wire = link.built[0]
+        val asking = async(Dispatchers.Default) { link.session.ask("one", timeoutMs = 30_000) }
+        eventually { wire.questions.size == 1 }
+        wire.connected = false
+        delay(look * 10) // run() sees the drop, and waits for the question to be over
+        link.clients[0].openLink()
+        wire.answer(0)
+        assertEquals("answered", asking.await().text)
+        link.keptOver(computer)
+        link.end(running, computer)
+    }
+
+    @Test
+    fun `the transport tells of each dial`(): Unit = runBlocking {
+        FakeHub().use { hub ->
+            val transport = HiveMindWssTransport(hub.identity(), noiseStore = HiveMindNoiseStore(hub.stateDir))
+            val client = ThalovantClient(hub.identity(), transport = transport)
+            val dials = AtomicInteger()
+            client.beforeDial = { dials.incrementAndGet() }
+            client.connect(10_000)
+            client.connect(10_000)
+            assertEquals(1, dials.get())
+            client.drop()
+            client.connect(10_000)
+            assertEquals(2, dials.get())
+            client.close()
+        }
     }
 
     @Test
@@ -366,40 +538,54 @@ class MovesTest {
     }
 
     @Test
-    fun `another address is a move and is told once`(): Unit = runBlocking {
+    fun `only a move after the dial began leaves a link behind`(): Unit = runBlocking {
         val computer = Computer()
         val moves = computer.moves()
-        suspend fun moved() = moves.during(look * 5) { awaitCancellation() }
-        moves.settle()
-        assertFalse(moved())
-        // Between two waits, too: run() looks at no address while it dials.
+        moves.look()
+        moves.look()
+        assertFalse(moves.leftBehind)
         computer.address = elsewhere
-        assertTrue(moved())
-        assertFalse(moved())
+        moves.look()
+        moves.look()
+        assertTrue(moves.leftBehind)
+        assertEquals(1, moves.seen.value, "told once")
+        moves.dialling()
+        assertFalse(moves.leftBehind)
+        // One the dial is the first to see is one before it.
         computer.address = null
-        moves.settle()
-        assertFalse(moved())
+        moves.dialling()
+        assertFalse(moves.leftBehind)
     }
 
     @Test
-    fun `whatever ends the wait, a sleep is told`(): Unit = runBlocking {
+    fun `two looks far apart had a sleep between`(): Unit = runBlocking {
         val computer = Computer()
-        val moves = computer.moves(lookMs = 30_000)
-        moves.settle()
-        assertFalse(moves.during(60_000) { computer.wallMs += SLEPT_MS }, "20 s is not a sleep yet")
-        assertTrue(moves.during(60_000) { computer.wallMs += SLEPT_MS + 1 })
-        val ended = CompletableDeferred<Unit>()
-        launch { delay(20); computer.wallMs += 3_600_000 }
-        assertTrue(moves.during(100) { ended.await() })
+        val moves = computer.moves()
+        moves.look()
+        computer.wallMs += SLEPT_MS
+        moves.look()
+        assertFalse(moves.leftBehind, "20 s is not a sleep yet")
+        computer.wallMs += SLEPT_MS + 1
+        moves.look()
+        assertTrue(moves.leftBehind)
     }
 
     @Test
     fun `a long dial is not a sleep`(): Unit = runBlocking {
-        var wallMs = 0L
-        val moves = Moves(look, { wallMs += 5_000; wallMs }) { null to null }
-        moves.settle()
-        moves.dialling { while (wallMs < SLEPT_MS * 5) delay(look) }
-        assertFalse(moves.during(look) {})
+        val computer = Computer()
+        val dial = CompletableDeferred<Unit>()
+        val link = Link(dialling = { dial.await() })
+        // Every look is five seconds after the last one.
+        val wallMs = AtomicLong()
+        val running = link.run(this, Moves(look, { wallMs.addAndGet(5_000) }) { null to null })
+        eventually { link.tries.get() == 1 }
+        val began = wallMs.get()
+        eventually { wallMs.get() > began + SLEPT_MS * 3 }
+        dial.complete(Unit)
+        eventually { link.up(1) }
+        delay(look * 5)
+        assertEquals(1, link.built.size)
+        link.end(running, computer)
     }
 
     @Test
@@ -430,6 +616,89 @@ class MovesTest {
         eventually { link.up(1) }
         assertEquals(2, tries)
         link.end(running, computer)
+    }
+
+    @Test
+    fun `a dial that ends the session ends it after a move too`(): Unit = runBlocking {
+        val computer = Computer()
+        val dial = CompletableDeferred<Unit>()
+        val link = Link(dialling = { dial.await(); throw ThalovantHubIdentityChangedException("another key") })
+        val running = async(Dispatchers.Default) { runCatching { link.session.runWatching(computer.moves()) } }
+        eventually { link.tries.get() == 1 }
+        computer.address = elsewhere
+        val looks = computer.looks.get()
+        eventually { computer.looks.get() >= looks + 3 }
+        dial.complete(Unit)
+        assertIs<ThalovantHubIdentityChangedException>(withTimeout(2_000) { running.await() }.exceptionOrNull())
+        assertEquals(1, link.tries.get())
+        link.session.close()
+    }
+
+    @Test
+    fun `a move starts the ladder of warm afresh too`(): Unit = runBlocking {
+        val computer = Computer()
+        var now = 0.0
+        val link = Link(fails = { true }, clock = { now })
+        val running = link.run(this, computer.moves())
+        eventually { link.session.retryAt == 30.0 }
+        now = 1_000.0
+        computer.address = elsewhere
+        eventually { link.session.retryAt > 1_000 }
+        assertEquals(1_030.0, link.session.retryAt, "one failure since the move")
+        link.end(running, computer)
+    }
+
+    @Test
+    fun `a reply on a link left behind does not end the refusals of the next`(): Unit = runBlocking {
+        val computer = Computer()
+        var now = 0.0
+        var refuses = false
+        val link = Link(refuses = { refuses }, clock = { now })
+        val running = async(Dispatchers.Default) { runCatching { link.session.runWatching(computer.moves()) } }
+        eventually { link.up(1) }
+        val written = CompletableDeferred<Unit>()
+        link.built[0].hold = written
+        val replying = async(Dispatchers.Default) { link.session.reply(ThalovantEvent("ask"), "ask.response") }
+        eventually { link.built[0].sent.size == 1 }
+        refuses = true
+        computer.address = elsewhere
+        eventually { link.tries.get() == 2 }
+        // The next attempt says that the refusal of this one was counted.
+        computer.address = InetAddress.getByName("198.51.100.8")
+        eventually { link.tries.get() == 3 }
+        written.complete(Unit)
+        replying.await()
+
+        now = slow.refusalGraceSeconds + 1
+        computer.address = null
+        assertIs<ThalovantIdentityException>(withTimeout(5_000) { running.await() }.exceptionOrNull())
+        link.session.close()
+    }
+
+    @Test
+    fun `a reply that had to connect does not bring back a client the session left`(): Unit = runBlocking {
+        val computer = Computer()
+        val dial = CompletableDeferred<Unit>()
+        val link = Link(dialling = { dial.await() })
+        val thread = Executors.newSingleThreadExecutor()
+        val replying = async(thread.asCoroutineDispatcher()) {
+            runCatching { link.session.reply(ThalovantEvent("ask"), "ask.response") }
+        }
+        eventually { link.tries.get() == 1 }
+        // The reply cannot go on before the link it made is left.
+        val left = CountDownLatch(1)
+        thread.execute { left.await() }
+        dial.complete(Unit)
+        eventually { link.up(1) }
+        val running = link.run(this, computer.moves())
+        eventually { computer.looks.get() >= 1 }
+        computer.address = elsewhere
+        eventually { link.up(2) }
+        left.countDown()
+        assertIs<ThalovantConnectionException>(replying.await().exceptionOrNull())
+        assertFalse(link.built[0].connected)
+        link.end(running, computer)
+        thread.shutdown()
     }
 
     @Test

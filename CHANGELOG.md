@@ -6,7 +6,9 @@
   - Read first: `run()` looks every 2 seconds at the addresses the computer goes out from. Nothing is sent. Another address, a renewed temporary IPv6 one or a VPN that changes it included, replaces the link once. A sleep of less than 20 seconds on the same network is not noticed, nor is anything while the system keeps the app suspended.
   - New: `LinkSupervisor.moved()`, for a program that keeps its own link with it.
   - `reply()` already went out beside a question; a test now holds that during a move too. One caught by the change of link fails, and no longer dials again on the old client.
-- **`HubSession.run()` watches a link another call made.** When an `ask()` or `connect()` brought the link up while `run()` waited between two attempts, `run()` noticed a drop of it only once that wait was over, up to two minutes later.
+- **`HubSession.run()` watches a link another call made.** When an `ask()` or `connect()` brought the link up while `run()` waited between two attempts, `run()` noticed a drop of it only once that wait was over, up to two minutes later. A link made on the new network is kept: only a move after its dial replaces it. A link a question brought up again by itself is kept as well, once the question is over.
+- **`close()` no longer hangs on an old link.** When the `disconnect()` of a transport of your own never returned, neither did `close()`. An old link's close now gets 5 seconds, then it is cancelled. The SDK's own transport was not affected.
+- **After a move, `warm()` and `probe()` start their waits again as well.**
 - Same rules as thalovant-python-sdk (`docs/follow-the-computer-porting.md`). Test: `MovesTest`.
 
 ## 0.12.0

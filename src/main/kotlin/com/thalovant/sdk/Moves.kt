@@ -3,14 +3,14 @@ package com.thalovant.sdk
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Tells when this computer or phone has moved: it slept, or its network
@@ -21,79 +21,71 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** How often to look. */
 internal const val LOOK_MS: Long = 2_000
 
-/** A look that took this long by the clock on the wall was a sleep. */
+/** Two looks further apart than this by the clock on the wall had a sleep between. */
 internal const val SLEPT_MS: Long = 20_000
 
 /** The addresses this computer goes out from, for IPv4 and IPv6. */
 internal typealias Addresses = Pair<InetAddress?, InetAddress?>
 
-/** Watches for a sleep and for another network, for one [HubSession.run]; not for two at once. */
+/**
+ * Looks for a sleep and for another network, for one [HubSession.run].
+ *
+ * A move leaves a link behind when it is seen after that link's dial began,
+ * whichever call dialled: so every dial says that it begins.
+ */
 internal class Moves(
     private val lookMs: Long = LOOK_MS,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val look: () -> Addresses = ::ownAddresses,
+    private val address: () -> Addresses = ::ownAddresses,
 ) {
+    private val looking = Mutex()
     private var here: Addresses? = null
-    private var sleptDialling = false
+    private var lookedAt = 0L
+    private val moves = MutableStateFlow(0)
 
-    /** From here on, a move is one away from the network of this moment. */
-    suspend fun settle() {
-        here = lookNow()
-    }
+    /** [seen] when the last dial began. */
+    @Volatile private var dialledAfter = 0
 
-    /**
-     * Runs [dial]; a sleep meanwhile is told by the next [during]. Timed look
-     * by look: a dial that takes long is not a sleep.
-     */
-    suspend fun dialling(dial: suspend () -> Unit) {
-        var slept = false
-        val outcome = coroutineScope {
-            val looking = launch(start = CoroutineStart.UNDISPATCHED) {
-                while (!slept) {
-                    val since = clock()
-                    try {
-                        delay(lookMs)
-                    } finally {
-                        slept = clock() - since > SLEPT_MS
-                    }
-                }
-            }
-            runCatching { dial() }.also { looking.cancelAndJoin() }
-        }
-        sleptDialling = slept
-        outcome.getOrThrow()
-    }
+    /** How many moves were seen so far. */
+    val seen: StateFlow<Int> = moves.asStateFlow()
+
+    /** Whether the computer has moved since the last dial began. */
+    val leftBehind: Boolean get() = moves.value != dialledAfter
 
     /**
-     * Waits for [ended], for [limitMs] at most, or for a move; whether the
-     * computer moved. [ended] is cancelled and called again at every look.
-     *
-     * After a sleep every timer is due at once, so whatever ends a look, its
-     * length is asked for. By the clock on the wall: the other one may stop
-     * during a sleep.
+     * Looks now. After a sleep every timer is due at once, so this is also for
+     * the end of any wait. Timed by the clock on the wall: the other one may
+     * stop during a sleep.
      */
-    suspend fun during(limitMs: Long, ended: suspend () -> Unit): Boolean {
-        if (sleptDialling) {
-            sleptDialling = false
-            return true
-        }
-        val startedAt = System.nanoTime()
-        while (true) {
-            val since = clock()
-            val now = lookNow()
-            if (now != here) {
-                here = now
-                return true
-            }
-            val leftMs = limitMs - (System.nanoTime() - startedAt) / 1_000_000
-            val done = withTimeoutOrNull(minOf(leftMs, lookMs)) { ended() } != null
-            if (clock() - since > SLEPT_MS) return true
-            if (done || leftMs <= lookMs) return false
-        }
-    }
+    suspend fun look(): Unit = look(dialling = false)
+
+    /** A dial begins: only a move from here on leaves its link behind. */
+    suspend fun dialling(): Unit = look(dialling = true)
 
     /** Off the caller's thread: Android refuses a socket on the main one. */
-    private suspend fun lookNow(): Addresses = withContext(Dispatchers.IO) { look() }
+    private suspend fun look(dialling: Boolean) = looking.withLock {
+        withContext(Dispatchers.IO) {
+            val place = address()
+            val now = clock()
+            val moved = here != null && (place != here || now - lookedAt > SLEPT_MS)
+            here = place
+            lookedAt = now
+            val count = moves.value + if (moved) 1 else 0
+            if (dialling) dialledAfter = count
+            moves.value = count
+        }
+    }
+
+    /**
+     * Looks at every interval, until cancelled: during a dial too. A dial is
+     * not timed as a whole, or a long one would pass for a sleep.
+     */
+    suspend fun keepLooking() {
+        while (true) {
+            delay(lookMs)
+            look()
+        }
+    }
 }
 
 /**

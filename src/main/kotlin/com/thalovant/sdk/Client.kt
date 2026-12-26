@@ -69,6 +69,9 @@ public class ThalovantClient(
      */
     private val linkProof = LinkProof()
 
+    /** Called as each dial from now on begins; a [HubSession] sets it. */
+    @Volatile internal var beforeDial: suspend () -> Unit = {}
+
     /** How many times [close] has been called; a change ends a question's wait. */
     private val closes = java.util.concurrent.atomic.AtomicLong()
 
@@ -98,7 +101,7 @@ public class ThalovantClient(
      */
     private suspend fun dial(timeoutMs: Long, givenUp: () -> Boolean = { false }) {
         val wss = transport as? HiveMindWssTransport
-        if (wss != null) wss.connect(timeoutMs, givenUp) else transport.connect(timeoutMs)
+        if (wss != null) wss.connect(timeoutMs, givenUp, beforeDial) else { beforeDial(); transport.connect(timeoutMs) }
         connected = true
         linkProof.cameUp()
     }
