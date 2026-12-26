@@ -1,5 +1,26 @@
 # Audit
 
+## 2026-12-26 - A session follows a sleep and a new network
+
+`HubSession.run()` replaces its link when the computer or phone moved (`Moves.kt`; `runWatching`, `keepUp` and `leave` in `Session.kt`; `MovesTest`). Known limits:
+
+- Only `run()` looks. A session kept with `probe()`, or a `ThalovantClient` on its own, is left to the ping. While the system suspends the app nothing runs; the look after it resumes sees the sleep.
+- A temporary IPv6 address that is renewed, or a VPN that changes one of the two addresses, replaces a link that may still have worked. It costs one reconnection, never a question. A `reply()` being written at that very moment fails, as on any dropped link; one the socket had already taken is lost without a word, as on any dead link.
+- A VPN that leaves both addresses alone, one that carries only some networks for example, is not noticed.
+- A sleep of less than 20 seconds on the same network is left to the ping.
+- The old link's close is not waited for with this SDK's own transport (`HiveMindWssTransport.hangUp` only queues the close; OkHttp cuts the socket after 60 seconds without an answer). A transport of the caller's own whose `disconnect()` hangs still holds the next dial up: the session never has two transports at once, on purpose (`HubSession.cleanup`). `close()` gives it 5 seconds, then cancels it (`HubSession.endLeftClose`); one that ignores cancellation goes on. The transport must not keep its socket when its `disconnect()` is cancelled.
+- A link left behind reaches no handler from then on: all of them come off it before it closes (`HubSession.drop`).
+- `reply()` goes out beside an `emit` too, not only beside an `ask` (older than this change): of the two, whichever the transport takes first goes first. One caller's sends keep their order.
+- Which network a link belongs to is taken just before its dial, whichever call dials (`Moves.dialling`; `HubSession.ensure`, `ThalovantClient.beforeDial`): only a move seen after that replaces it.
+- **Known.** What the `connect` function does before it returns a client counts as one dial, from its beginning: a move seen during it, the second try of a handshake included, replaces the new link even when its last socket was opened after that move. It costs one more connection.
+- A sleep or a new address during a dial is seen too (`Moves.keepLooking`), without waiting for the ping; the link is replaced once it is up. A dial is not timed as a whole.
+- **Open.** On a busy machine `SentMeansAcceptedTest` failed once in ten runs: a send refused with close 1005 came out as a lost connection, the lost close code described under 2026-12-24 below.
+- **Fixed.** A `reply()` that had chosen a link just as the session left it, or had just made one, dialled again on that old client, beside the new link. It now fails. One that had already gone out on the old link no longer ends the count of refusals of the next.
+- **Fixed.** A link that a question had brought up again by itself was dropped once the question was over: `run()` had seen the old one go (older than this change).
+- **Fixed.** `close()` waited without end when the `disconnect()` of a caller's own transport hung on an old link (older than this change, but a move makes it likelier).
+- **Fixed.** After a move, `warm()` and `probe()` still kept to the waits of the network left behind.
+- **Fixed.** While `run()` waited between two attempts, a link made by another call was not watched until the wait was over.
+
 ## 2026-12-25 - Fixed in 0.11.10: a second recovery window, and a connection made after close()
 
 - **Where.** `HubSession.ask()` (`Session.kt`) opened a window its client knew nothing of; `QuestionRecovery` (`Question.kt`) now carries one through both. A dial waiting on `connectMutex` (`Transport.kt`) did not know its client had closed; it is now asked under the same lock `hangUp()` takes. Test: `QuestionRecoveryTest`.

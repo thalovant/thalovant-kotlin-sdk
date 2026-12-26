@@ -69,6 +69,9 @@ public class ThalovantClient(
      */
     private val linkProof = LinkProof()
 
+    /** Called as each dial from now on begins; a [HubSession] sets it. */
+    @Volatile internal var beforeDial: suspend () -> Unit = {}
+
     /** How many times [close] has been called; a change ends a question's wait. */
     private val closes = java.util.concurrent.atomic.AtomicLong()
 
@@ -98,7 +101,7 @@ public class ThalovantClient(
      */
     private suspend fun dial(timeoutMs: Long, givenUp: () -> Boolean = { false }) {
         val wss = transport as? HiveMindWssTransport
-        if (wss != null) wss.connect(timeoutMs, givenUp) else transport.connect(timeoutMs)
+        if (wss != null) wss.connect(timeoutMs, givenUp, beforeDial) else { beforeDial(); transport.connect(timeoutMs) }
         connected = true
         linkProof.cameUp()
     }
@@ -214,9 +217,13 @@ public class ThalovantClient(
         eventType: String,
         data: JsonObject = EMPTY_JSON_OBJECT,
         context: JsonObject = EMPTY_JSON_OBJECT,
-    ) {
+    ): Unit = emit(eventType, data, context, dials = true)
+
+    /** With [dials] false, only on the link that is up; see [HubSession.reply]. */
+    private suspend fun emit(eventType: String, data: JsonObject, context: JsonObject, dials: Boolean) {
+        if (!dials && !alive(this)) throw ThalovantConnectionException("The link to the hub ended before the message was sent.")
         if (eventType != ThalovantEvents.RECOGNIZER_LOOP_UTTERANCE) {
-            openLink()
+            if (dials) openLink()
             transport.emitBus(eventType, data, context)
             return
         }
@@ -234,7 +241,7 @@ public class ThalovantClient(
         // the hub already holds the frame, and the hub refuses what it holds.
         // A record that need not have been there costs an ask its deadline; a
         // missing one ends a question the hub never refused.
-        openLink()
+        if (dials) openLink()
         recordUntrackedSend()
         transport.emitBus(eventType, data, context)
     }
@@ -254,10 +261,13 @@ public class ThalovantClient(
         msgType: String,
         data: JsonObject = EMPTY_JSON_OBJECT,
         context: JsonObject = EMPTY_JSON_OBJECT,
-    ) {
+    ): Unit = reply(event, msgType, data, context, dials = true)
+
+    /** [reply]; with [dials] false, only on the link that is up. */
+    internal suspend fun reply(event: ThalovantEvent, msgType: String, data: JsonObject, context: JsonObject, dials: Boolean) {
         val type = msgType.trim()
         require(type.isNotEmpty()) { "A reply needs a non-empty message type." }
-        emit(type, data, replyContext(JsonObject(event.context + context)))
+        emit(type, data, replyContext(JsonObject(event.context + context)), dials)
     }
 
     /** Sends a fire-and-forget utterance with fresh correlation ids. */

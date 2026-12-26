@@ -331,22 +331,23 @@ public class HiveMindWssTransport(
      * [ThalovantHubIdentityChangedException]. XX is not a downgrade: the pin is
      * still checked when it completes. The XX attempt's outcome is the connect's.
      */
-    override suspend fun connect(timeoutMs: Long): Unit = connect(timeoutMs) { false }
+    override suspend fun connect(timeoutMs: Long): Unit = connect(timeoutMs, givenUp = { false })
 
     /**
      * [connect] for a caller that may be closed while it waits its turn behind
      * another dial: once [givenUp] says so, no connection is made for it. A
-     * connection made after the close would be one nobody owns.
+     * connection made after the close would be one nobody owns. [beforeDial] is
+     * called as each attempt begins, not for one that another call is making.
      */
-    internal suspend fun connect(timeoutMs: Long, givenUp: () -> Boolean) {
+    internal suspend fun connect(timeoutMs: Long, givenUp: () -> Boolean, beforeDial: suspend () -> Unit = {}) {
         require(timeoutMs > 0) { "timeoutMs must be positive." }
         val ready = withTimeoutOrNull(timeoutMs) {
             connectMutex.withLock {
                 try {
-                    connectOnce(givenUp)
+                    connectOnce(givenUp, beforeDial)
                 } catch (refused: ThalovantIdentityException) {
                     if (refused is ThalovantHubIdentityChangedException || !synchronized(sendLock) { xxRetry }) throw refused
-                    connectOnce(givenUp)
+                    connectOnce(givenUp, beforeDial)
                 } finally {
                     synchronized(sendLock) { xxRetry = false }
                 }
@@ -358,10 +359,11 @@ public class HiveMindWssTransport(
         if (ready == null) throw ThalovantConnectionException("HiveMind WSS handshake timed out.")
     }
 
-    private suspend fun connectOnce(givenUp: () -> Boolean) {
+    private suspend fun connectOnce(givenUp: () -> Boolean, beforeDial: suspend () -> Unit) {
         if (connected && handshakeComplete) {
             return
         }
+        beforeDial()
         val (attempt, dialled) = synchronized(sendLock) {
             // Under the lock a close also takes: one before this is seen here,
             // and one after it ends the attempt by its generation.

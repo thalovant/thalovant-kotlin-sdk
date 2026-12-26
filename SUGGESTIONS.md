@@ -1,5 +1,11 @@
 # Suggestions: thalovant-kotlin-sdk
 
+## Let an app tell the session that the network changed
+
+- **Problem:** `HubSession.run()` finds a new network by looking every 2 seconds (`Moves.kt`). An Android app hears of it at once from `ConnectivityManager`, but has no way to pass it on: `LinkSupervisor.moved()` only serves a program that drives its own link.
+- **Proposal:** a public `HubSession.moved()` that ends the look under way, in the same round in every SDK.
+- **Impact:** low. Up to 2 seconds sooner, and an app could then do without the look.
+
 ## Give `sendHiveMessage` a way to say the hub refused
 
 - **Problem:** `HiveMindWssTransport.sendHiveMessage()` (`Transport.kt`) is public and not `suspend`, so it returns once the frame is written and cannot wait for the hub's verdict. After a `connect()` with the default window that is enough; during another call's dial it is not.
