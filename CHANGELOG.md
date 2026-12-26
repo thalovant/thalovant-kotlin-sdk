@@ -2,10 +2,10 @@
 
 ## 0.13.0
 
-- **`HubSession.run()` connects again as soon as the computer or phone wakes up or changes network.** The link is gone then, but nothing says so: it took 30 to 60 seconds for the ping to go unanswered. It now takes 2 to 3 seconds after a new network, and about one after a sleep. A question under way is not cut; the link is replaced after it. With no link, a wait between attempts ends at once and the waits start again at the first step.
-  - Read first: `run()` looks every 2 seconds at the addresses the computer goes out from. Nothing is sent. Another address, a renewed temporary IPv6 one or a VPN included, replaces the link once. A sleep of less than 20 seconds on the same network is not noticed, nor is anything while the system keeps the app suspended.
+- **`HubSession.run()` connects again as soon as the computer or phone wakes up or changes network.** The link is gone then, but nothing says so: it took 30 to 60 seconds for the ping to go unanswered. Measured on a laptop, a new link now came 2 to 3 seconds after a new network, and about one after a sleep. A question under way is not cut; the link is replaced after it. With no link, a wait between attempts ends at once and the waits start again at the first step.
+  - Read first: `run()` looks every 2 seconds at the addresses the computer goes out from. Nothing is sent. Another address, a renewed temporary IPv6 one or a VPN that changes it included, replaces the link once. A sleep of less than 20 seconds on the same network is not noticed, nor is anything while the system keeps the app suspended.
   - New: `LinkSupervisor.moved()`, for a program that keeps its own link with it.
-  - `reply()` already went out beside a question; a test now holds that during a move too.
+  - `reply()` already went out beside a question; a test now holds that during a move too. One caught by the change of link fails, and no longer dials again on the old client.
 - **`HubSession.run()` watches a link another call made.** When an `ask()` or `connect()` brought the link up while `run()` waited between two attempts, `run()` noticed a drop of it only once that wait was over, up to two minutes later.
 - Same rules as thalovant-python-sdk (`docs/follow-the-computer-porting.md`). Test: `MovesTest`.
 

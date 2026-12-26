@@ -5,9 +5,13 @@
 `HubSession.run()` replaces its link when the computer or phone moved (`Moves.kt`; `runWatching` and `leave` in `Session.kt`; `MovesTest`). Known limits:
 
 - Only `run()` looks. A session kept with `probe()`, or a `ThalovantClient` on its own, is left to the ping. While the system suspends the app nothing runs; the look after it resumes sees the sleep.
-- A temporary IPv6 address that is renewed, or a VPN that starts, replaces a link that may still have worked. It costs one reconnection, never a question. A `reply()` being written at that very moment fails, as on any dropped link.
+- A temporary IPv6 address that is renewed, or a VPN that changes one of the two addresses, replaces a link that may still have worked. It costs one reconnection, never a question. A `reply()` being written at that very moment fails, as on any dropped link; one the socket had already taken is lost without a word, as on any dead link.
+- A VPN that leaves both addresses alone, one that carries only some networks for example, is not noticed.
 - A sleep of less than 20 seconds on the same network is left to the ping.
 - The old link's close is not waited for with this SDK's own transport (`HiveMindWssTransport.hangUp` only queues the close; OkHttp cuts the socket after 60 seconds without an answer). A transport of the caller's own whose `disconnect()` hangs still holds the next dial up: the session never has two transports at once, on purpose (`HubSession.cleanup`).
+- `reply()` goes out beside an `emit` too, not only beside an `ask` (older than this change): of the two, whichever the transport takes first goes first. One caller's sends keep their order.
+- A sleep during a dial is looked for as well (`Moves.dialling`), so it does not wait for the ping; a new address during a dial is seen at the first look after it.
+- **Fixed.** A `reply()` that had chosen a link just as the session left it dialled again on that old client, beside the new link. It now fails.
 - **Fixed.** While `run()` waited between two attempts, a link made by another call was not watched until the wait was over.
 
 ## 2026-12-25 - Fixed in 0.11.10: a second recovery window, and a connection made after close()

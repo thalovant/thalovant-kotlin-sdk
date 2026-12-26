@@ -3,7 +3,12 @@ package com.thalovant.sdk
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -29,10 +34,34 @@ internal class Moves(
     private val look: () -> Addresses = ::ownAddresses,
 ) {
     private var here: Addresses? = null
+    private var sleptDialling = false
 
     /** From here on, a move is one away from the network of this moment. */
     suspend fun settle() {
         here = lookNow()
+    }
+
+    /**
+     * Runs [dial]; a sleep meanwhile is told by the next [during]. Timed look
+     * by look: a dial that takes long is not a sleep.
+     */
+    suspend fun dialling(dial: suspend () -> Unit) {
+        var slept = false
+        val outcome = coroutineScope {
+            val looking = launch(start = CoroutineStart.UNDISPATCHED) {
+                while (!slept) {
+                    val since = clock()
+                    try {
+                        delay(lookMs)
+                    } finally {
+                        slept = clock() - since > SLEPT_MS
+                    }
+                }
+            }
+            runCatching { dial() }.also { looking.cancelAndJoin() }
+        }
+        sleptDialling = slept
+        outcome.getOrThrow()
     }
 
     /**
@@ -44,6 +73,10 @@ internal class Moves(
      * during a sleep.
      */
     suspend fun during(limitMs: Long, ended: suspend () -> Unit): Boolean {
+        if (sleptDialling) {
+            sleptDialling = false
+            return true
+        }
         val startedAt = System.nanoTime()
         while (true) {
             val since = clock()

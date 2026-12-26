@@ -6,7 +6,7 @@
 | Version | 0.13.0 (build.gradle.kts, `SDK_VERSION` in Constants.kt) |
 | Public surface | ThalovantClient, ThalovantControlPlane, HubSession (src/main/kotlin/com/thalovant/sdk) |
 | Sent means held | a send returns once the hub is known to hold the session (KK, a frame from the hub, or 750 ms open after the handshake) or the caller closes the client, and throws `ThalovantClientKeyRejectedException` or `ThalovantIdentityException` on a refusal; `HiveMindWssTransport.sendHiveFrame` (Transport.kt) |
-| Sleep, new network | `HubSession.run()` replaces its link: 2 to 3 s after a new network, about 1 s after a sleep of more than 20 s (`Moves.kt`); not while the app is suspended |
+| Sleep, new network | `HubSession.run()` replaces its link: measured 2 to 3 s after a new network, about 1 s after a sleep of more than 20 s (`Moves.kt`); not while the app is suspended |
 | Nothing said | `ThalovantNoReplyException` (a `ThalovantTimeoutException`): the hub finished an `ask()` or `query()` with no speech and no intent failure; `HubSession` keeps its link. A plain `ThalovantTimeoutException`: the hub never said it finished |
 | Sign-in entry points | `ThalovantControlPlane.interactiveLogin(InteractiveLoginOptions)` (chooser), `browserLogin(BrowserLoginOptions)` (PKCE on a `127.0.0.1` loopback redirect, RFC 8252), `loginWithBrowser(DeviceLoginOptions)` (device login, RFC 8628), `login(email, password)` |
 | Browser sign-in pieces | `NativeSignIn.browserAuthorizationUrl`, `loopbackRedirectUri`, `newState`, `canOpenBrowser`, `defaultDeviceName`, `SDK_CLIENT_ID` (`thalovant-sdk`); `NativeSignInConfig.fromJson`; `LoginMethod` (NativeSignIn.kt, BrowserLogin.kt, Loopback.kt) |

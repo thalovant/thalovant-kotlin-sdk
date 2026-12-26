@@ -107,18 +107,26 @@ drops:
 
 ```kotlin
 val session = HubSession(connect = { ThalovantClient(identity).also { it.connect() } }, warm = false)
-launch { session.run() }
+val keeping = launch { session.run() }
+try {
+    println(session.ask("what time is it").text)
+} finally {
+    session.close() // ends run() too
+    keeping.join()
+}
 ```
 
 When the computer or phone has slept, or changed network, it replaces the
-connection at once instead of waiting 30 to 60 seconds for a ping to go
-unanswered.
+connection instead of waiting 30 to 60 seconds for a ping to go unanswered.
+Measured on a laptop: 2 to 3 seconds after a new network, about one after a
+sleep.
 
 - It looks every 2 seconds, and only while `run()` does. An app the system has
   suspended notices when it runs again.
 - A sleep of less than 20 seconds on the same network is not noticed.
-- Another address counts as another network: a VPN that starts, or a renewed
-  temporary IPv6 address, costs one new connection.
+- Another address counts as another network: a VPN that changes the address the
+  computer goes out from, or a renewed temporary IPv6 address, costs one new
+  connection. A VPN that leaves it alone is not noticed.
 - A question under way is not cut; the connection is replaced after it. `reply()`
   does not wait for a question.
 

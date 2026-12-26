@@ -376,14 +376,16 @@ public class HubSession(connect: suspend () -> ThalovantClient,
      */
     public suspend fun reply(event: ThalovantEvent,msgType: String,data: JsonObject=EMPTY_JSON_OBJECT,context: JsonObject=EMPTY_JSON_OBJECT) {
         val live = synchronized(lock) { check(!closed) { "Hub session is closed" }; client }
-        val target = if (live != null && alive(live)) live else scope.async {
+        val held = live?.takeIf(::alive)
+        val target = held ?: scope.async {
             busy.withLock {
                 val current = synchronized(lock) { client }
                 if (current != null && !alive(current)) drop()
                 ensure()
             }
         }.await()
-        target.reply(event, msgType, data, context)
+        // A client dropped meanwhile is not the session's any more, and must not dial again.
+        target.reply(event, msgType, data, context, dials = held == null)
         // A reply that went out is a link that is up, as a connect is.
         synchronized(supervisor) { supervisor.after(LinkOutcome.UP, clock()) }
     }
@@ -461,7 +463,7 @@ public class HubSession(connect: suspend () -> ThalovantClient,
             }
             moves.settle()
             val decision = try {
-                connect()
+                moves.dialling { connect() }
                 continue
             } catch (cancelled: CancellationException) {
                 throw cancelled
