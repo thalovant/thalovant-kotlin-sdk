@@ -287,6 +287,28 @@ class MovesTest {
     }
 
     @Test
+    fun `close cancels the close of an old link that began after it`(): Unit = runBlocking {
+        val computer = Computer()
+        val link = Link()
+        link.session.leftCloseMs = 200
+        val running = link.run(this, computer.moves())
+        eventually { link.up(1) }
+        val old = link.built[0]
+        old.closeHold = CompletableDeferred()
+        val asking = async(Dispatchers.Default) { link.session.ask("one", timeoutMs = 30_000) }
+        eventually { old.questions.size == 1 }
+        old.connected = false
+        delay(600) // run() has seen it, and waits for the question to be over
+        val closing = launch(Dispatchers.Default) { link.session.close() }
+        delay(look * 5)
+        old.answer(0)
+        assertEquals("answered", asking.await().text)
+        withTimeout(2_000) { closing.join() }
+        assertTrue(old.closeCancelled)
+        withTimeout(2_000) { running.join() }
+    }
+
+    @Test
     fun `a link left behind reaches no handler while it closes`(): Unit = runBlocking {
         val computer = Computer()
         val link = Link()
@@ -688,17 +710,21 @@ class MovesTest {
         // The reply cannot go on before the link it made is left.
         val left = CountDownLatch(1)
         thread.execute { left.await() }
-        dial.complete(Unit)
-        eventually { link.up(1) }
-        val running = link.run(this, computer.moves())
-        eventually { computer.looks.get() >= 1 }
-        computer.address = elsewhere
-        eventually { link.up(2) }
-        left.countDown()
-        assertIs<ThalovantConnectionException>(replying.await().exceptionOrNull())
-        assertFalse(link.built[0].connected)
-        link.end(running, computer)
-        thread.shutdown()
+        try {
+            dial.complete(Unit)
+            eventually { link.up(1) }
+            val running = link.run(this, computer.moves())
+            eventually { computer.looks.get() >= 1 }
+            computer.address = elsewhere
+            eventually { link.up(2) }
+            left.countDown()
+            assertIs<ThalovantConnectionException>(replying.await().exceptionOrNull())
+            assertFalse(link.built[0].connected)
+            link.end(running, computer)
+        } finally {
+            left.countDown()
+            thread.shutdown()
+        }
     }
 
     @Test

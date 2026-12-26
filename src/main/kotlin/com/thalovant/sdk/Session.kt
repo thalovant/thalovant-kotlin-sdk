@@ -239,7 +239,7 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     }
     /** The close of an old link still under way gets [leftCloseMs] once the session closes, then is cancelled itself. */
     private suspend fun endLeftClose() {
-        val left = synchronized(lock) { retiring } ?: return
+        val left = synchronized(lock) { retiring }?.takeUnless { it.isCancelled } ?: return
         if (withTimeoutOrNull(leftCloseMs) { left.join(); true } != null) return
         synchronized(lock) { if (retiring === left) retired = null }
         left.cancel()
@@ -496,7 +496,13 @@ public class HubSession(connect: suspend () -> ThalovantClient,
                 if (!alive(current)) {
                     log.fine { "hub link: dropped" }
                     // A question can have brought it up again meanwhile.
-                    busy.withLock { if (synchronized(lock) { client } === current && !alive(current)) drop() }
+                    try {
+                        busy.withLock { if (synchronized(lock) { client } === current && !alive(current)) drop() }
+                    } catch (failure: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        if (isClosed()) return // close() cut the old link's close short
+                        throw failure
+                    }
                     decide(LinkOutcome.DROPPED)
                 }
                 continue
@@ -628,8 +634,18 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     public suspend fun close() {
         synchronized(lock) { closed=true }
         closing.complete(Unit)
-        try { endLeftClose();busy.withLock { drop(byCaller = true);synchronized(lock) { listeners.clear() } } }
-        finally { scope.cancel() }
+        try {
+            coroutineScope {
+                // Whoever has the turn can begin to close an old link only now.
+                val ending = launch { while (true) { endLeftClose(); delay(LINK_POLL_MS) } }
+                busy.withLock {
+                    ending.cancelAndJoin()
+                    endLeftClose()
+                    drop(byCaller = true)
+                    synchronized(lock) { listeners.clear() }
+                }
+            }
+        } finally { scope.cancel() }
     }
 
     private companion object {

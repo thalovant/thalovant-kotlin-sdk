@@ -12,6 +12,7 @@
 - A link left behind reaches no handler from then on: all of them come off it before it closes (`HubSession.drop`).
 - `reply()` goes out beside an `emit` too, not only beside an `ask` (older than this change): of the two, whichever the transport takes first goes first. One caller's sends keep their order.
 - Which network a link belongs to is taken just before its dial, whichever call dials (`Moves.dialling`; `HubSession.ensure`, `ThalovantClient.beforeDial`): only a move seen after that replaces it.
+- **Known.** What the `connect` function does before it returns a client counts as one dial, from its beginning: a move seen during it, the second try of a handshake included, replaces the new link even when its last socket was opened after that move. It costs one more connection.
 - A sleep or a new address during a dial is seen too (`Moves.keepLooking`), without waiting for the ping; the link is replaced once it is up. A dial is not timed as a whole.
 - **Open.** On a busy machine `SentMeansAcceptedTest` failed once in ten runs: a send refused with close 1005 came out as a lost connection, the lost close code described under 2026-12-24 below.
 - **Fixed.** A `reply()` that had chosen a link just as the session left it, or had just made one, dialled again on that old client, beside the new link. It now fails. One that had already gone out on the old link no longer ends the count of refusals of the next.
