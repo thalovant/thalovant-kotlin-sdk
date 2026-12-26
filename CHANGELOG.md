@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.0
+
+- **`HubSession.run()` connects again as soon as the computer or phone wakes up or changes network.** The link is gone then, but nothing says so: it took 30 to 60 seconds for the ping to go unanswered. It now takes 2 to 3 seconds after a new network, and about one after a sleep. A question under way is not cut; the link is replaced after it. With no link, a wait between attempts ends at once and the waits start again at the first step.
+  - Read first: `run()` looks every 2 seconds at the addresses the computer goes out from. Nothing is sent. Another address, a renewed temporary IPv6 one or a VPN included, replaces the link once. A sleep of less than 20 seconds on the same network is not noticed, nor is anything while the system keeps the app suspended.
+  - New: `LinkSupervisor.moved()`, for a program that keeps its own link with it.
+  - `reply()` already went out beside a question; a test now holds that during a move too.
+- **`HubSession.run()` watches a link another call made.** When an `ask()` or `connect()` brought the link up while `run()` waited between two attempts, `run()` noticed a drop of it only once that wait was over, up to two minutes later.
+- Same rules as thalovant-python-sdk (`docs/follow-the-computer-porting.md`). Test: `MovesTest`.
+
 ## 0.12.0
 
 - **A reminder can reach a client again after it reconnects.** A hub sends what it has to say later to the connection that asked, by name, and that name held a session id that was new on every connection. `ThalovantClient(identity, hubSessionId = savedId)` keeps yours, and so does `HiveMindWssTransport`. A message that names no session of its own uses it too, `ask()` included. Without it nothing changes. Set a fixed `userAgent` as well; the README says why, and what this does not cover. Same option as thalovant-python-sdk 0.14.0. Test: `HubSessionIdTest`.

@@ -6,6 +6,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -139,6 +140,15 @@ public class LinkSupervisor(public val policy: HubSessionPolicy = HubSessionPoli
         wait = policy.nextWait(wait)
         return LinkDecision(LinkAction.RETRY, step)
     }
+
+    /**
+     * The computer slept or changed network: the ladder counted failures of
+     * another one, and starts at its first step again. The refusal clock goes
+     * on, for a refusal is the hub's own word.
+     */
+    public fun moved() {
+        wait = policy.retrySeconds
+    }
 }
 
 public fun alive(client: ThalovantClient?): Boolean = client != null && client.transport.connected && client.transport.handshakeComplete
@@ -148,7 +158,8 @@ public fun alive(client: ThalovantClient?): Boolean = client != null && client.t
  * Either call [probe] at [probeDelay] intervals from the host, or let [run]
  * keep the link: it reconnects on the [HubSessionPolicy] ladder, notices a
  * dropped link as it drops, and treats refusals as "not admitted yet" for
- * [HubSessionPolicy.refusalGraceSeconds]. [connected] says whether the link is
+ * [HubSessionPolicy.refusalGraceSeconds]. It also replaces the link as soon as
+ * the computer or phone has slept or changed network. [connected] says whether the link is
  * up, as a [StateFlow]. Subscriptions made with [on] follow every client the
  * session builds.
  *
@@ -410,6 +421,12 @@ public class HubSession(connect: suspend () -> ThalovantClient,
      * [HubSessionPolicy.retryCeilingSeconds]. [LinkSupervisor] holds these
      * rules, and every SDK keeps them.
      *
+     * When the computer or phone has slept or changed network, a held link is
+     * replaced without waiting for its ping to go unanswered, once no [ask] or
+     * [emit] is under way; with no link, this dials at once and starts the
+     * ladder afresh. It looks every two seconds, and only while it runs: a
+     * suspended app notices when it runs again.
+     *
      * A hub refusing the credentials ([ThalovantIdentityException]) is retried
      * like any other failure until the refusals have lasted
      * [HubSessionPolicy.refusalGraceSeconds] -- a connection just created is
@@ -424,19 +441,25 @@ public class HubSession(connect: suspend () -> ThalovantClient,
      * `com.thalovant.sdk.session` logger and nowhere louder; what deserves more
      * is for the application to say.
      */
-    public suspend fun run() {
+    public suspend fun run(): Unit = runWatching(Moves())
+
+    internal suspend fun runWatching(moves: Moves) {
+        moves.settle()
         while (!isClosed()) {
             val current = synchronized(lock) { client }
             if (current != null && alive(current)) {
-                awaitDropOrProbe(current)
+                val moved = moves.during(millis(policy.probeSeconds)) { awaitDrop(current) }
                 if (isClosed()) return
                 if (!alive(current)) {
                     log.fine { "hub link: dropped" }
                     busy.withLock { if (synchronized(lock) { client } === current) drop() }
                     decide(LinkOutcome.DROPPED)
+                } else if (moved) {
+                    leave(current)
                 }
                 continue
             }
+            moves.settle()
             val decision = try {
                 connect()
                 continue
@@ -466,7 +489,9 @@ public class HubSession(connect: suspend () -> ThalovantClient,
                 decideFailed(LinkOutcome.FAILED) ?: continue
             }
             log.fine { "hub link: next attempt in ${decision.waitSeconds}s" }
-            if (decision.waitSeconds > 0) withTimeoutOrNull(millis(decision.waitSeconds)) { closing.await() }
+            if (decision.waitSeconds > 0 && moves.during(millis(decision.waitSeconds)) { awaitLinkOrClose() }) {
+                synchronized(supervisor) { supervisor.moved() }
+            }
         }
     }
 
@@ -490,21 +515,58 @@ public class HubSession(connect: suspend () -> ThalovantClient,
 
     private fun isClosed(): Boolean = synchronized(lock) { closed }
 
-    /** Returns when [current]'s link ends, the probe interval passes, or the session closes. */
-    private suspend fun awaitDropOrProbe(current: ThalovantClient) {
-        val ended = (current.transport as? HiveMindWssTransport)?.linkEnded()
-        withTimeoutOrNull(millis(policy.probeSeconds)) {
-            if (ended != null) {
-                select<Unit> {
-                    closing.onAwait {}
-                    ended.onAwait {}
-                }
-            } else {
-                // A transport of the caller's own says nothing when it drops.
-                while (!closing.isCompleted && alive(current)) delay(LINK_POLL_MS)
+    /** Returns when [current]'s link ends or the session closes. */
+    private suspend fun awaitDrop(current: ThalovantClient) {
+        val ended = linkOf(current)
+        if (ended != null) {
+            select<Unit> {
+                closing.onAwait {}
+                ended.onAwait {}
             }
+        } else {
+            // A transport of the caller's own says nothing when it drops.
+            while (!closing.isCompleted && alive(current)) delay(LINK_POLL_MS)
         }
     }
+
+    /** Returns when another call brought a link up, for [run] to watch, or the session closes. */
+    private suspend fun awaitLinkOrClose(): Unit = coroutineScope {
+        val up = launch { connected.first { it } }
+        select<Unit> {
+            closing.onAwait {}
+            up.onJoin {}
+        }
+        up.cancel()
+    }
+
+    /**
+     * Drops [behind], whose link the computer moved away from, once the calls
+     * under way on it are over; not when that link was replaced meanwhile, and
+     * not once the session closes, which sees to it itself.
+     */
+    private suspend fun leave(behind: ThalovantClient): Unit = coroutineScope {
+        val link = linkOf(behind)
+        val leaving = launch {
+            busy.withLock {
+                if (synchronized(lock) { client } !== behind || linkOf(behind) !== link) return@withLock
+                log.fine { "hub link: replaced, the computer slept or changed network" }
+                try {
+                    drop()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) { /* The next attempt closes it again first, and reports it. */ }
+            }
+        }
+        select<Unit> {
+            closing.onAwait {}
+            leaving.onJoin {}
+        }
+        leaving.cancel()
+    }
+
+    /** The connection under [client] now, by what completes when it ends; null when its transport is not this SDK's. */
+    private fun linkOf(client: ThalovantClient): Deferred<Throwable>? =
+        (client.transport as? HiveMindWssTransport)?.linkEnded()
 
     /** Terminal close waits for admitted work before retiring the connection. */
     public suspend fun close() {
@@ -517,7 +579,7 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     private companion object {
         val log: Logger = Logger.getLogger("com.thalovant.sdk.session")
 
-        /** How often [awaitDropOrProbe] looks at a transport that cannot say it dropped. */
+        /** How often [awaitDrop] looks at a transport that cannot say it dropped. */
         const val LINK_POLL_MS: Long = 250
 
         fun millis(seconds: Double): Long = (seconds * 1_000).toLong().coerceAtLeast(1)

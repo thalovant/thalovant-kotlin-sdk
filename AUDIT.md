@@ -1,5 +1,15 @@
 # Audit
 
+## 2026-12-26 - A session follows a sleep and a new network
+
+`HubSession.run()` replaces its link when the computer or phone moved (`Moves.kt`; `runWatching` and `leave` in `Session.kt`; `MovesTest`). Known limits:
+
+- Only `run()` looks. A session kept with `probe()`, or a `ThalovantClient` on its own, is left to the ping. While the system suspends the app nothing runs; the look after it resumes sees the sleep.
+- A temporary IPv6 address that is renewed, or a VPN that starts, replaces a link that may still have worked. It costs one reconnection, never a question. A `reply()` being written at that very moment fails, as on any dropped link.
+- A sleep of less than 20 seconds on the same network is left to the ping.
+- The old link's close is not waited for with this SDK's own transport (`HiveMindWssTransport.hangUp` only queues the close; OkHttp cuts the socket after 60 seconds without an answer). A transport of the caller's own whose `disconnect()` hangs still holds the next dial up: the session never has two transports at once, on purpose (`HubSession.cleanup`).
+- **Fixed.** While `run()` waited between two attempts, a link made by another call was not watched until the wait was over.
+
 ## 2026-12-25 - Fixed in 0.11.10: a second recovery window, and a connection made after close()
 
 - **Where.** `HubSession.ask()` (`Session.kt`) opened a window its client knew nothing of; `QuestionRecovery` (`Question.kt`) now carries one through both. A dial waiting on `connectMutex` (`Transport.kt`) did not know its client had closed; it is now asked under the same lock `hangUp()` takes. Test: `QuestionRecoveryTest`.

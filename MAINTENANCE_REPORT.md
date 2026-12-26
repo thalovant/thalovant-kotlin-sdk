@@ -1,5 +1,15 @@
 # Maintenance Report
 
+## 2026-12-26 - 0.13.0: a session follows a sleep and a new network
+
+Why: after a sleep or a change of network the old link looks up until its ping goes unanswered, 30 to 60 seconds later. Ports thalovant-python-sdk `docs/follow-the-computer-porting.md`.
+
+Changed: `Moves.kt` (new: `Moves`, `ownAddresses`), `Session.kt` (`run`, `runWatching`, `awaitDrop`, `awaitLinkOrClose`, `leave`, `LinkSupervisor.moved`), `MovesTest.kt` (new), the version, `README.md`, `CHANGELOG.md`, `FAQ.md`, `AUDIT.md`, `SUGGESTIONS.md`, `QUICK_FACTS.md`, `contracts/sdk-parity.json` (Python reference `526244e701c4`). The look runs on `Dispatchers.IO`, because Android refuses a socket on the main thread; no Android dependency was added. `reply()` already did not wait for a question; only a test was added for it.
+
+Verification: `MovesTest` (13 tests) passes 12 times in a row; with the look switched off 10 of the 13 fail, and the other 3 hold what must be true either way. `./gradlew build` passes on JVM 17 and 21 (533 tests), and so does the Node interoperability run. Measured in a separate process with a session on the in-process hub: frozen for 25 s, a new link 0.95 s after it woke up; after a move whose old connection stayed open and silent behind a proxy, a new link in 2.2 to 2.9 s, of which up to 2 s is the wait for the look and about 0.9 s the key derivation and handshake; closing the silent connection took under 10 ms. Not tried: a real sleep, a real hub, an Android phone.
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes. Oversight: task set by the owner; no line-by-line human review.
+
 ## 2026-12-25 - 0.12.0: a kept hub session id
 
 Why: CodeRabbit asked for it on #64, and the review sweep of 0.11.10 had only written it down as open. It ports `hub_session_id` of Python 0.14.0 (thalovant-python-sdk `docs/lasting-session-id-porting.md`).

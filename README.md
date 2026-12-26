@@ -32,7 +32,7 @@ Full documentation: <https://docs.thalovant.com/developers/sdks/kotlin/>
 
 ```kotlin
 dependencies {
-    implementation("com.thalovant:thalovant-sdk:0.12.0")
+    implementation("com.thalovant:thalovant-sdk:0.13.0")
 }
 ```
 
@@ -99,6 +99,28 @@ val client = ThalovantClient(identity, userAgent = "kitchen-speaker", hubSession
 - What falls due while the client is not connected is dropped.
 - Treat the id like the identity file. Someone with the same credentials who
   knows it can receive what is sent to it.
+
+### Keep a connection
+
+`HubSession.run()` keeps one connection until `close()` and dials again when it
+drops:
+
+```kotlin
+val session = HubSession(connect = { ThalovantClient(identity).also { it.connect() } }, warm = false)
+launch { session.run() }
+```
+
+When the computer or phone has slept, or changed network, it replaces the
+connection at once instead of waiting 30 to 60 seconds for a ping to go
+unanswered.
+
+- It looks every 2 seconds, and only while `run()` does. An app the system has
+  suspended notices when it runs again.
+- A sleep of less than 20 seconds on the same network is not noticed.
+- Another address counts as another network: a VPN that starts, or a renewed
+  temporary IPv6 address, costs one new connection.
+- A question under way is not cut; the connection is replaced after it. `reply()`
+  does not wait for a question.
 
 ### What a send tells you
 
