@@ -83,6 +83,19 @@ public class HiveMindWssTransport(
      * [sendHiveFrame].
      */
     private val acceptanceWindowMs: Long = DEFAULT_ACCEPTANCE_WINDOW_MS,
+    /**
+     * Whether a plain `ws://` link may be dialled to a host that is not this
+     * machine. False unless the caller says otherwise.
+     *
+     * The access key is sent in the link's address, so on `ws://` anyone
+     * between this program and the hub reads it. A `ws://` link is therefore
+     * dialled only to `localhost`, `127.0.0.0/8` and `::1`, which never leave
+     * the machine; to any other host [endpoint] and [connect] throw
+     * [ThalovantConnectionException]. Set this to true for a hub on a network
+     * you trust, such as one on your own LAN that has no certificate. `wss://`
+     * is never affected.
+     */
+    public val allowCleartext: Boolean = false,
 ) : HiveMindRuntimeTransport {
     /**
      * The constructor as it was before [acceptanceWindowMs] existed (0.7.12
@@ -99,7 +112,23 @@ public class HiveMindWssTransport(
         userAgent: String = DEFAULT_USER_AGENT,
         httpClient: OkHttpClient? = null,
         noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
-    ) : this(identity, userAgent, httpClient, noiseStore, DEFAULT_ACCEPTANCE_WINDOW_MS)
+    ) : this(identity, userAgent, httpClient, noiseStore, DEFAULT_ACCEPTANCE_WINDOW_MS, false)
+
+    /**
+     * The constructor as it was before [allowCleartext] existed (0.13.0 and
+     * earlier), which refuses `ws://` to another machine.
+     *
+     * Kept for the same reason as the one above: the new parameter removed
+     * this JVM signature and its defaults bridge. A Kotlin call that leaves
+     * [allowCleartext] out resolves here or above, and gets false.
+     */
+    public constructor(
+        identity: ThalovantIdentity,
+        userAgent: String = DEFAULT_USER_AGENT,
+        httpClient: OkHttpClient? = null,
+        noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
+        acceptanceWindowMs: Long = DEFAULT_ACCEPTANCE_WINDOW_MS,
+    ) : this(identity, userAgent, httpClient, noiseStore, acceptanceWindowMs, false)
 
     /**
      * A transport whose every connection gives the hub the same session id;
@@ -113,7 +142,24 @@ public class HiveMindWssTransport(
         noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
         acceptanceWindowMs: Long = DEFAULT_ACCEPTANCE_WINDOW_MS,
         hubSessionId: String,
-    ) : this(identity, userAgent, httpClient, noiseStore, acceptanceWindowMs) {
+    ) : this(identity, userAgent, httpClient, noiseStore, acceptanceWindowMs, false) {
+        this.hubSessionId = checkedHubSessionId(hubSessionId)
+    }
+
+    /**
+     * A transport with a kept session id ([hubSessionId]) that also says
+     * whether a plain `ws://` link may leave this machine ([allowCleartext]).
+     * Throws [IllegalArgumentException] for an id a hub could not use.
+     */
+    public constructor(
+        identity: ThalovantIdentity,
+        userAgent: String = DEFAULT_USER_AGENT,
+        httpClient: OkHttpClient? = null,
+        noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
+        acceptanceWindowMs: Long = DEFAULT_ACCEPTANCE_WINDOW_MS,
+        hubSessionId: String,
+        allowCleartext: Boolean,
+    ) : this(identity, userAgent, httpClient, noiseStore, acceptanceWindowMs, allowCleartext) {
         this.hubSessionId = checkedHubSessionId(hubSessionId)
     }
 
@@ -295,6 +341,16 @@ public class HiveMindWssTransport(
     public val authorization: String
         get() = Base64.getEncoder().encodeToString("$userAgent:${identity.accessKey}".toByteArray(Charsets.UTF_8))
 
+    /**
+     * The address this transport dials: the identity's WSS endpoint with the
+     * access key added as its `authorization` query value. Treat it as a
+     * secret.
+     *
+     * Throws [ThalovantConnectionException] when the identity has no usable
+     * WSS endpoint, and when the endpoint is plain `ws://` to a host that is
+     * not loopback while [allowCleartext] is false. That message names the
+     * host and nothing else: never the key, never the query.
+     */
     public val endpoint: String
         get() {
             val given = identity.endpointFor(HubProtocol.WSS)
@@ -310,6 +366,15 @@ public class HiveMindWssTransport(
             // the scheme for parsing, then restore the public WebSocket URL.
             val url = ("http" + raw.substring(2)).toHttpUrlOrNull()
                 ?: throw ThalovantConnectionException("Invalid WSS endpoint.")
+            // Before the key joins the address: on ws:// it would cross the
+            // network readable. The host is the parsed one, the one dialled,
+            // so "ws://127.0.0.1@hub.example" is judged as hub.example.
+            if (!url.isHttps && !allowCleartext && !isLoopbackHubHost(url.host)) {
+                throw ThalovantConnectionException(
+                    "Refusing ws:// to ${url.host}: the access key would travel unencrypted. " +
+                        "Use wss://, or set allowCleartext = true if you trust this network.",
+                )
+            }
             val builder = url.newBuilder().query(null)
             // Compare decoded names: %61uthorization is the same parameter.
             for (index in 0 until url.querySize) {
@@ -363,6 +428,10 @@ public class HiveMindWssTransport(
         if (connected && handshakeComplete) {
             return
         }
+        // Read before anything is changed: an endpoint this transport will
+        // not dial -- none, an unreadable one, ws:// to another machine --
+        // throws here and leaves the transport as it was, with no dial begun.
+        val target = endpoint
         beforeDial()
         val (attempt, dialled) = synchronized(sendLock) {
             // Under the lock a close also takes: one before this is seen here,
@@ -383,7 +452,7 @@ public class HiveMindWssTransport(
             generation to link
         }
         val request = Request.Builder()
-            .url(endpoint)
+            .url(target)
             .header("User-Agent", userAgent)
             .build()
         val webSocket = synchronized(sendLock) {
@@ -906,6 +975,26 @@ public class HiveMindWssTransport(
         val defaultClient: OkHttpClient = OkHttpClient.Builder()
             .pingInterval(30, TimeUnit.SECONDS)
             .build()
+    }
+}
+
+/**
+ * Whether [host] never leaves this machine: `localhost`, an IPv4 address in
+ * `127.0.0.0/8` written as four plain decimal numbers, or `::1`.
+ *
+ * [host] is a host as OkHttp's `HttpUrl` gives it: lower case, an IPv6
+ * address in its shortest form and without brackets. Nothing is looked up. A
+ * name that only resolves to loopback, a short or hexadecimal spelling such
+ * as `127.1` or `0x7f.0.0.1`, and an octet with a leading zero are all "not
+ * loopback": refusing a link that was safe costs a setting, and dialling one
+ * that was not costs the access key.
+ */
+internal fun isLoopbackHubHost(host: String): Boolean {
+    if (host == "localhost" || host == "::1") return true
+    val octets = host.split('.')
+    if (octets.size != 4 || octets[0] != "127") return false
+    return octets.all { octet ->
+        octet.length in 1..3 && octet.all { it in '0'..'9' } && (octet.length == 1 || octet[0] != '0') && octet.toInt() <= 255
     }
 }
 

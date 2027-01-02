@@ -1,5 +1,21 @@
 # Audit
 
+## 2027-01-01 - Security and parity review: plain ws://, the account profile, the Gradle download
+
+Nothing in this entry was compiled or run: see `MAINTENANCE_REPORT.md`.
+
+- **Found.** `HiveMindWssTransport.endpoint` accepted `ws://` for any host (`Transport.kt` lines 304 to 308 at 8d340a4) and then added the access key to the address as `authorization` (line 319). On `ws://` the address crosses the network readable, so anyone on the way read the key.
+- **Fixed.** `endpoint` refuses `ws://` unless the host is `localhost`, in `127.0.0.0/8` or `::1` (`isLoopbackHubHost`, `Transport.kt`), or the caller set `allowCleartext` (`HiveMindWssTransport`, `ThalovantClient` in `Client.kt`). The refusal is a `ThalovantConnectionException` that names the host only. `connectOnce` reads the endpoint first, so nothing is dialled. Tests: `TransportTest`, the seven tests from "ws to another machine is refused" on.
+- **Known.** With `allowCleartext = true` the key is still sent readable: the option is the caller's word that the network is trusted. Over `wss://` the key is still in the address, where a proxy or a server log can keep it; only the hub can change where it is read.
+- **Known.** The loopback test looks nothing up. `ws://` to a name that resolves to this machine, to `127.1`, to `0.0.0.0` or to an address with a leading zero is refused. The IPv4-mapped form `[::ffff:127.0.0.1]` passes: OkHttp reads it as `127.0.0.1`, and that is what is dialled (read in OkHttp 4.12.0, no test).
+- **Open.** `HubSession.run()` retries the refusal like any failed connection and logs it at `FINE` (`keepUp`, `Session.kt`), and `doctor()` reports it as "Authenticated WSS connection failed." (`Runtime.kt`). `connect()` and `ask()` throw it. See `SUGGESTIONS.md`.
+- **Found.** The Python reference has `get_profile` (`src/thalovant/control.py` lines 1376 and 3624 at c2bbc97); `ControlPlane.kt` had no counterpart.
+- **Fixed.** `ThalovantControlPlane.getProfile()` and `AccountProfile` (`ControlPlane.kt`): `GET /v1/users/profile` with the bearer token, the object inside `data` or the whole answer when there is none, errors as for every call. Tests: `ControlPlaneTest`, the three `getProfile` tests. Only the four fields the reference names are modelled; no answer of the real API was read.
+- **Found.** `gradle/wrapper/gradle-wrapper.properties` had no `distributionSha256Sum`: CI and the release ran whatever `gradle-9.2.0-bin.zip` the download returned.
+- **Fixed.** `distributionSha256Sum` is the value Gradle publishes at `https://services.gradle.org/distributions/gradle-9.2.0-bin.zip.sha256`.
+- **Open.** No dependency verification metadata (`gradle/verification-metadata.xml`): the plugins and libraries the build downloads are not checked against known hashes. Writing it needs a Gradle run.
+- **Open.** `gradle/wrapper/gradle-wrapper.jar` itself is not checked by any workflow.
+
 ## 2026-12-26 - A session follows a sleep and a new network
 
 `HubSession.run()` replaces its link when the computer or phone moved (`Moves.kt`; `runWatching`, `keepUp` and `leave` in `Session.kt`; `MovesTest`). Known limits:

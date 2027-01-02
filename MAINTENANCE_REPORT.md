@@ -1,5 +1,31 @@
 # Maintenance Report
 
+## 2027-01-01 - Plain ws:// refused, the account profile, the Gradle download checked
+
+Nothing here was compiled or run. The laptop it was written on runs no builds, and Actions is off in this repository. Run `./gradlew build` on JVM 17 and 21 before this is merged.
+
+Why: a security and parity review found that the SDK dialled `ws://` to any host with the access key readable in the address, that `get_profile` of the Python reference was missing, and that the Gradle distribution was not checked before it ran.
+
+Changed:
+
+- `Transport.kt`: `endpoint` refuses `ws://` to a host that is not loopback (`isLoopbackHubHost`) unless `allowCleartext` is true; `connectOnce` reads the endpoint before anything else.
+- `Client.kt`: `allowCleartext` on `ThalovantClient`, passed to the transport it builds. Both classes keep their 0.13.0 constructors, because a new default parameter changes the JVM signature.
+- `ControlPlane.kt`: `getProfile()` and `AccountProfile`.
+- `gradle/wrapper/gradle-wrapper.properties`: `distributionSha256Sum`, read from `https://services.gradle.org/distributions/gradle-9.2.0-bin.zip.sha256`, which redirects to `downloads.gradle.org`.
+- Tests: seven in `TransportTest.kt` and one older one that now passes `allowCleartext`, three in `ControlPlaneTest.kt`.
+- `contracts/sdk-parity.json`: the hashes of the five changed source and test files, and a sentence each under `control` and `runtime`. No reference digest was added.
+- `README.md`, `CHANGELOG.md`, `FAQ.md`, `QUICK_FACTS.md`, `AUDIT.md`, `SUGGESTIONS.md`. The version is unchanged.
+
+Caveats:
+
+- A program that dials `ws://` to another machine stops connecting until it moves to `wss://` or sets `allowCleartext`.
+- `HubSession.run()` retries the refusal for ever and logs it only at `FINE`; `connect()` and `ask()` throw it.
+- The profile fields come from the Python reference's description, not from an answer of the real API.
+
+Verification: the code and tests were read against the Python reference; the checksum was fetched again and matches; the parity checker was run on this repository alone. The refreshed hashes say that the files were reviewed, not that their tests passed. Not run: the compiler, every test, the Gradle wrapper with the new checksum, a real hub, the real API, a phone.
+
+Transparency Report: AI model Claude Fable 5.2 and Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes. Oversight: done at the owner's request; reviewed through the pull request.
+
 ## 2027-01-01 - The version commit is pushed by an app; main takes pull requests only
 
 Why: since 2027-01-01 every default branch of the organisation refuses a direct push (rule "pull request required", after the intruder's pushes of 2026-12-31). Auto Release pushed its version commit to `main` with the workflow token, so every release would have stopped at that push.

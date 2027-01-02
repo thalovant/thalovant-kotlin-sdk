@@ -443,6 +443,42 @@ public class ApiToken(
     }
 }
 
+/**
+ * The signed-in account, as [ThalovantControlPlane.getProfile] reads it.
+ *
+ * [id], [email], [displayName] and [role] are the API's `id`, `email`,
+ * `display_name` and `role`; each is null when the answer had none, an empty
+ * one, or something that is not a string. Nothing is required and nothing is
+ * checked: the Python reference returns the answer as it came, and so does
+ * this. [raw] is the whole profile object, for fields this SDK does not model.
+ *
+ * [toString] prints the email address: keep it out of logs that must hold no
+ * personal data.
+ */
+public data class AccountProfile(
+    /** The account's id. */
+    public val id: String? = null,
+    /** The address the account signs in with. */
+    public val email: String? = null,
+    /** The name shown for the account (`display_name`). */
+    public val displayName: String? = null,
+    /** The account's role, exactly as the API names it. */
+    public val role: String? = null,
+    /** The profile object as the API sent it. */
+    public val raw: JsonObject = EMPTY_JSON_OBJECT,
+) {
+    public companion object {
+        /** Reads a profile object in the API's own field names; no field is required. */
+        public fun fromJson(profile: JsonObject): AccountProfile = AccountProfile(
+            id = jsonText(profile["id"]),
+            email = jsonText(profile["email"]),
+            displayName = jsonText(profile["display_name"]),
+            role = jsonText(profile["role"]),
+            raw = profile,
+        )
+    }
+}
+
 /** Options for [ThalovantControlPlane.loginWithBrowser]. */
 public data class DeviceLoginOptions(
     /** Scopes to request for the durable API token; omitted from the request when null. */
@@ -1248,6 +1284,23 @@ public class ThalovantControlPlane(
         val token = request("POST", config.tokenEndpoint, body = body, auth = false, hidden = hidden, retry = false)
         acceptToken(token)
         return token
+    }
+
+    /**
+     * Reads the signed-in account via `GET /v1/users/profile`: its `id`,
+     * `email`, `display_name` and `role`.
+     *
+     * Sent with the bearer token, like [listHubs]; with no token it throws
+     * [ThalovantApiException] before any request. The API wraps the profile in
+     * `data` and this returns what is inside; an answer with no `data` object
+     * is read as the profile itself, as the Python reference's `get_profile`
+     * does. A refusal is thrown like any other call's: [ThalovantAuthException]
+     * for a token the API no longer takes (401), [ThalovantApiException] with
+     * its status for the rest.
+     */
+    public suspend fun getProfile(): AccountProfile {
+        val body = request("GET", "/v1/users/profile")
+        return AccountProfile.fromJson(body["data"].asObjectOrNull() ?: body)
     }
 
     public suspend fun listHubs(limit: Int = 100, cursor: String? = null, ownerId: String? = null): JsonObject {

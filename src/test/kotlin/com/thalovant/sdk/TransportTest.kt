@@ -189,8 +189,161 @@ class TransportTest {
         val transport = HiveMindWssTransport(identity("WSS://hub.example/runtime"))
         val endpoint = transport.endpoint
         assertTrue(endpoint.startsWith("wss://hub.example/runtime?"), endpoint)
-        val plain = HiveMindWssTransport(identity("WS://hub.example"))
+        // Plain ws:// to another machine is dialled only when asked for.
+        val plain = HiveMindWssTransport(identity("WS://hub.example"), allowCleartext = true)
         assertTrue(plain.endpoint.startsWith("ws://hub.example/?"), plain.endpoint)
+    }
+
+    private fun refusal(host: String): String =
+        "Refusing ws:// to $host: the access key would travel unencrypted. " +
+            "Use wss://, or set allowCleartext = true if you trust this network."
+
+    @Test
+    fun `ws to another machine is refused, and the message names the host and nothing else`() {
+        val cases = listOf(
+            "ws://hub.example/runtime?route=query-PRIVATE" to "hub.example",
+            "WS://Hub.Example:5678" to "hub.example",
+            "ws://192.168.1.20:5678" to "192.168.1.20",
+            // What is dialled decides, not what the address looks like.
+            "ws://127.0.0.1@hub.example/" to "hub.example",
+            "ws://localhost.hub.example" to "localhost.hub.example",
+            "ws://127.0.0.1.hub.example" to "127.0.0.1.hub.example",
+            // Spellings a resolver may still take to this machine: refused, not guessed.
+            "ws://127.1" to "127.1",
+            "ws://0.0.0.0:5678" to "0.0.0.0",
+            "ws://[::2]:5678" to "::2",
+        )
+        for ((endpoint, host) in cases) {
+            val transport = HiveMindWssTransport(identity(endpoint))
+            assertFalse(transport.allowCleartext, endpoint)
+            val error = assertFailsWith<ThalovantConnectionException>(endpoint) { transport.endpoint }
+            val message = error.message.orEmpty()
+            assertEquals(refusal(host), message, endpoint)
+            assertFalse(transport.authorization in message, endpoint)
+            assertFalse("authorization=" in message, endpoint)
+            assertFalse("query-PRIVATE" in message, endpoint)
+        }
+    }
+
+    @Test
+    fun `ws on this machine and every wss address need no opt-in`() {
+        val cases = listOf(
+            "ws://localhost:5678" to "ws://localhost:5678/?authorization=",
+            "WS://LOCALHOST:5678/runtime" to "ws://localhost:5678/runtime?authorization=",
+            "ws://127.0.0.1:5678" to "ws://127.0.0.1:5678/?authorization=",
+            "ws://127.8.9.10" to "ws://127.8.9.10/?authorization=",
+            "ws://[::1]:5678" to "ws://[::1]:5678/?authorization=",
+            "wss://hub.example" to "wss://hub.example/?authorization=",
+            "wss://192.168.1.20:5678" to "wss://192.168.1.20:5678/?authorization=",
+        )
+        for ((endpoint, dialled) in cases) {
+            val transport = HiveMindWssTransport(identity(endpoint))
+            assertTrue(transport.endpoint.startsWith(dialled), endpoint)
+        }
+    }
+
+    @Test
+    fun `allowCleartext lets ws leave this machine, with a kept session id too`() {
+        val plain = HiveMindWssTransport(identity("ws://hub.example/runtime"), allowCleartext = true)
+        assertTrue(plain.allowCleartext)
+        assertTrue(plain.endpoint.startsWith("ws://hub.example/runtime?authorization="))
+
+        val kept = HiveMindWssTransport(identity("ws://192.168.1.20:5678"), hubSessionId = "kitchen", allowCleartext = true)
+        assertEquals("kitchen", kept.hubSessionId)
+        assertTrue(kept.endpoint.startsWith("ws://192.168.1.20:5678/?authorization="))
+
+        // A kept session id alone changes nothing about the refusal.
+        val refused = HiveMindWssTransport(identity("ws://192.168.1.20:5678"), hubSessionId = "kitchen")
+        assertFalse(refused.allowCleartext)
+        assertEquals(refusal("192.168.1.20"), assertFailsWith<ThalovantConnectionException> { refused.endpoint }.message)
+    }
+
+    @Test
+    fun `the constructors from before allowCleartext still link, and refuse as before`() {
+        val marker = Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
+        val transport = HiveMindWssTransport::class.java
+        // What Java calls, and what a class compiled against 0.13.0 names.
+        val five = transport.getConstructor(
+            ThalovantIdentity::class.java, String::class.java, OkHttpClient::class.java, HiveMindNoiseStore::class.java,
+            Long::class.javaPrimitiveType,
+        )
+        assertFalse(five.isSynthetic, "a synthetic constructor is invisible to Java source")
+        // The defaults bridge a Kotlin caller compiled against 0.13.0 calls.
+        transport.getDeclaredConstructor(
+            ThalovantIdentity::class.java, String::class.java, OkHttpClient::class.java, HiveMindNoiseStore::class.java,
+            Long::class.javaPrimitiveType, Int::class.javaPrimitiveType, marker,
+        )
+        val made = five.newInstance(identity("ws://hub.example"), DEFAULT_USER_AGENT, null, HiveMindNoiseStore(stateDir), 0L)
+        assertFalse(made.allowCleartext)
+        assertFailsWith<ThalovantConnectionException> { made.endpoint }
+
+        val client = ThalovantClient::class.java
+        val seven = client.getConstructor(
+            ThalovantIdentity::class.java, HiveMindRuntimeTransport::class.java, HubProtocol::class.java,
+            Long::class.javaPrimitiveType, Long::class.javaPrimitiveType, String::class.java, HiveMindNoiseStore::class.java,
+        )
+        assertFalse(seven.isSynthetic, "a synthetic constructor is invisible to Java source")
+        client.getDeclaredConstructor(
+            ThalovantIdentity::class.java, HiveMindRuntimeTransport::class.java, HubProtocol::class.java,
+            Long::class.javaPrimitiveType, Long::class.javaPrimitiveType, String::class.java, HiveMindNoiseStore::class.java,
+            Int::class.javaPrimitiveType, marker,
+        )
+    }
+
+    @Test
+    fun `loopback is localhost, 127 slash 8 in plain decimals and the IPv6 loopback`() {
+        for (host in listOf("localhost", "127.0.0.1", "127.0.0.0", "127.8.9.10", "127.255.255.255", "::1")) {
+            assertTrue(isLoopbackHubHost(host), host)
+        }
+        for (host in listOf(
+            "", "hub.example", "localhost.hub.example", "localhost.", "128.0.0.1", "126.255.255.255", "0.0.0.0",
+            "127.1", "127.0.0", "127.0.0.1.", "127.0.0.1.hub.example", "127.0.0.256", "127.0.0.01", "127.0.0.0x1",
+            "1270.0.0.1", "::2", "::ffff:7f00:1", "fe80::1",
+        )) {
+            assertFalse(isLoopbackHubHost(host), host)
+        }
+    }
+
+    @Test
+    fun `connect refuses ws to another machine before anything is dialled`() = runBlocking {
+        val dials = java.util.concurrent.atomic.AtomicInteger()
+        val http = OkHttpClient.Builder().addInterceptor { _ ->
+            dials.incrementAndGet()
+            throw java.io.IOException("nothing is dialled in this test")
+        }.build()
+        val transport = HiveMindWssTransport(identity("ws://hub.example/runtime"), httpClient = http)
+        try {
+            val error = assertFailsWith<ThalovantConnectionException> { transport.connect(3000) }
+            assertEquals(refusal("hub.example"), error.message)
+            assertEquals(0, dials.get())
+            assertFalse(transport.connected)
+            // Refused before the attempt began: not left "connecting".
+            assertEquals("idle", transport.connectionInfo.phase)
+        } finally {
+            transport.disconnect()
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+    }
+
+    @Test
+    fun `a client refuses ws to another machine unless it is built with allowCleartext`() = runBlocking {
+        val store = HiveMindNoiseStore(stateDir)
+        val refused = ThalovantClient(identity("ws://hub.example/runtime"), noiseStore = store)
+        assertEquals(
+            refusal("hub.example"),
+            assertFailsWith<ThalovantConnectionException> { refused.connect(3000) }.message,
+        )
+
+        val allowed = ThalovantClient(identity("ws://hub.example/runtime"), noiseStore = store, allowCleartext = true)
+        assertTrue((allowed.transport as HiveMindWssTransport).allowCleartext)
+        val kept = ThalovantClient(identity("ws://hub.example/runtime"), noiseStore = store, hubSessionId = "kitchen", allowCleartext = true)
+        val transport = kept.transport as HiveMindWssTransport
+        assertTrue(transport.allowCleartext)
+        assertEquals("kitchen", transport.hubSessionId)
+        // Without the option, a kept session id still builds a transport that refuses.
+        val plain = ThalovantClient(identity("ws://hub.example/runtime"), noiseStore = store, hubSessionId = "kitchen")
+        assertFalse((plain.transport as HiveMindWssTransport).allowCleartext)
     }
 
     @Test
