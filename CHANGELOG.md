@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.1
 
 - **A plain `ws://` hub address is refused unless the hub is on this machine.** The access key travels in the address, so on `ws://` anyone between the program and the hub could read it. `connect()` now throws `ThalovantCleartextRefusedException` (new, a `ThalovantConnectionException` with a `host`; "Refusing ws:// to <host>: ...") before anything is dialled. `localhost`, `127.0.0.0/8` and `::1` are dialled as before, and `wss://` is unchanged.
   - Read first: a program that used `ws://` to another machine stops connecting. Move it to `wss://`, or pass `allowCleartext = true` to `ThalovantClient` or `HiveMindWssTransport` for a network you trust.
