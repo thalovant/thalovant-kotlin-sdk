@@ -1,10 +1,10 @@
 # Suggestions: thalovant-kotlin-sdk
 
-## Check what the build downloads
+## Check the rest of what the build runs
 
-- **Problem:** the Gradle distribution is now checked (`gradle/wrapper/gradle-wrapper.properties`), but the plugins and libraries are not, and nothing checks `gradle/wrapper/gradle-wrapper.jar`.
-- **Proposal:** on a cluster pod or in CI, run `./gradlew --write-verification-metadata sha256 build`, review and commit `gradle/verification-metadata.xml`; add a wrapper validation step to `ci.yml`, pinned to a commit.
-- **Impact:** medium. The release job runs with publishing secrets, and a swapped plugin would run there.
+- **Problem:** plugins and libraries are checked now (`gradle/verification-metadata.xml`). Three things are not. `gradle/wrapper/gradle-wrapper.jar` matched Gradle's published checksum when it was compared by hand on 2027-01-02, and no workflow compares it. `auto-release.yml`, job `release`, runs the tests in a job whose token can write to the repository and start workflows. The checksums say a file did not change since 2027-01-02, not who made it: PGP signatures are not verified.
+- **Proposal:** a wrapper check in `ci.yml` (one `sha256sum -c` line against Gradle's published value); move the tests of `auto-release.yml` to a job with `contents: read`, as `publish.yml` does; look at `verify-signatures` once the list of trusted keys can be kept up.
+- **Impact:** low to medium. The first two are small; signatures cost upkeep at every update.
 
 ## Say it when a background connection cannot ever work
 

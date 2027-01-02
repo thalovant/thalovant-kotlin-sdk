@@ -37,16 +37,29 @@ together in a release. `DEFAULT_USER_AGENT` is derived from `SDK_VERSION`
    release, and dispatches the **Publish Maven Package** workflow. (If the
    current version is already tagged but release-relevant files changed, it
    auto-bumps a patch version across the files listed above first.)
-4. The publish workflow builds and tests the tagged commit, generates a
-   CycloneDX SBOM, attests provenance and SBOM, publishes the signed bundle to
-   the Central Portal, then polls
+4. The publish workflow runs two jobs on the tagged commit. `build` holds no
+   secret: it builds, tests and generates the CycloneDX SBOM. `publish` waits
+   for the approval of the `maven-central` environment and is the only job
+   with the Maven Central token and the signing key. It tests nothing; its one
+   Gradle run is `publishAndReleaseToMavenCentral`, in which the Maven Central
+   plugin compiles and packs the jar again, signs the bundle and uploads it to
+   the Central Portal. The job then polls
    `https://repo1.maven.org/maven2/com/thalovant/thalovant-sdk/` until the
    version appears. Central sync takes 10-30 minutes; a verification timeout
    usually means the sync is slow, not that the publish failed — check
    https://central.sonatype.com/publishing/deployments before re-running.
+   Last, it attests provenance and SBOM and attaches the jar to the GitHub
+   release, only if the jar it built is byte for byte the one Maven Central
+   serves.
 5. Validate a clean-project dependency resolution of
    `com.thalovant:thalovant-sdk:<version>` and an import smoke test on JVM 17
    before declaring the release complete.
+
+Both jobs check every plugin and library they download against
+`gradle/verification-metadata.xml`. After a dependency, plugin or Gradle
+update, refresh that file first (`FAQ.md`), or the release stops in `build`.
+The publishing job refuses a tag that has no such file: 0.13.1 and older
+cannot be published from this workflow.
 
 A publish can also be run manually: **Actions → Publish Maven Package → Run
 workflow** with the immutable `release_tag` (for example `v0.1.0`).

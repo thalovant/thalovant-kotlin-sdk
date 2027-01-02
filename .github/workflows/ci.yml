@@ -39,7 +39,10 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
-      - run: ./gradlew --no-daemon build -PtestJavaVersion=${{ matrix.java }}
+      # Same switch as the publishing job: a JDK that is not on the runner
+      # fails the build, Gradle downloads none. The run on 21 proves on every
+      # pull request that the runner's own JDK 17 is found.
+      - run: ./gradlew --no-daemon -Porg.gradle.java.installations.auto-download=false build -PtestJavaVersion=${{ matrix.java }}
 
   interop:
     runs-on: ubuntu-latest

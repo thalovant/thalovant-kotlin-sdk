@@ -18,6 +18,15 @@ If the link was up and drops, `ThalovantClient.ask()` (`Client.kt`, `Question.kt
 **Can I manage chat apps (Telegram, Discord, Matrix, Mattermost, Twitch bridges) with this SDK?**
 No. Chat apps are managed from the console, the Python, Node, Go and Rust SDKs, or the MCP server. `contracts/sdk-parity.json` records the `chat-apps` capability as not applicable here.
 
+**A dependency update fails with a verification error: what do I do?**
+`gradle/verification-metadata.xml` lists the SHA-256 of every plugin and library the build downloads. Gradle stops with "Dependency verification failed" at a file that is not listed or that changed. If nobody changed a version, do not refresh anything: a file changed upstream or on the way, which is what the check is there to catch. After a version change in `build.gradle.kts`, `settings.gradle.kts` or the Gradle wrapper, refresh the list:
+
+```sh
+./gradlew --write-verification-metadata sha256 build cyclonedxBom publishToMavenLocal
+```
+
+Read the diff before you commit it: every new line is a file the build, the tests and the publishing job will trust, and it should only name what you meant to update. Gradle adds lines and removes none; delete the old version's lines by hand or leave them. Never pass `--dependency-verification off` or `lenient` to get past the error. Dependabot's security updates do not refresh the file (dependabot-core issue 1996), so `CI / test` fails on its pull requests until someone runs the command on that branch. Sources and javadoc jars, which only an IDE downloads, are not checked.
+
 **Why does this repository change when the Python SDK adds a feature?**
 The Python SDK is the parity reference. Each consumer records the reference digest it has reviewed, and answers every capability, in `contracts/sdk-parity.json`; the reference cannot release until every consumer has.
 
