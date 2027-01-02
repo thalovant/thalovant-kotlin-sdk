@@ -2222,9 +2222,13 @@ public class ThalovantControlPlane(
      * [httpClient] with no retry after a connection failure, for a request
      * that must be sent at most once; its body is also sent one-shot
      * ([oneShot]), which stops every follow-up replay.
+     *
+     * `this.` is needed: in an initializer a bare `httpClient` is the
+     * constructor's parameter, the client as the caller gave it, which
+     * follows redirects and lacks the cleartext check.
      */
     private val onceHttpClient: OkHttpClient by lazy {
-        httpClient.newBuilder().retryOnConnectionFailure(false).build()
+        this.httpClient.newBuilder().retryOnConnectionFailure(false).build()
     }
 
     private companion object {

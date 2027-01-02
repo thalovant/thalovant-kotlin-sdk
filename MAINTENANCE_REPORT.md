@@ -1,5 +1,28 @@
 # Maintenance Report
 
+## 2027-01-02: the browser sign-in's token request refuses redirects
+
+Read first:
+
+- Merging this starts a release (a file under `src/main` changed): the next patch version, then the approval for `maven-central`.
+- Not run where this was written: the tests run in this pull request's checks (JDK 17 and 21). The result is in the pull request, not here.
+- The first version with the browser sign-in was not looked up; the gap is in every version that has `onceHttpClient`, 0.13.2 included.
+
+Why: thalovant-python-sdk #145 closed redirects on a session the caller passes in, and each SDK was read again against that rule before recording the new reference. In this one the hub link and every control-plane request were covered, except one: `exchangeBrowserCode` sends with `retry = false`, which selects `onceHttpClient`, and that client was built from the wrong `httpClient`.
+
+The cause is a name: `ThalovantControlPlane` takes a constructor parameter `httpClient` and declares a private property `httpClient`, the hardened copy (`followRedirects(false)`, `followSslRedirects(false)`, the cleartext interceptor). Inside an initializer, `by lazy { httpClient… }` included, the bare name is the parameter. So `onceHttpClient` was the caller's client, or `OkHttpClient()`, both of which follow redirects, and it lacked the interceptor.
+
+Changed:
+
+- `src/main/kotlin/com/thalovant/sdk/ControlPlane.kt`, `onceHttpClient`: built from `this.httpClient`, with a comment that says why.
+- `src/test/kotlin/com/thalovant/sdk/BrowserLoginTest.kt`: the token route answers 301, 302, 303, 307 and 308 towards a second server that would hand out a token; with the default client and with one that follows redirects, the sign-in fails with that status, no token is kept and the second server is never asked.
+- `contracts/sdk-parity.json`: the digests of the two files, and the reference digest `8fffb9096b07…`.
+- `CHANGELOG.md`, `AUDIT.md`, `SUGGESTIONS.md`.
+
+What a follower of the redirect could do, from OkHttp 4.12's code and not from a run: on 301, 302 and 303 the request is repeated as a `GET` without the body, and a 2xx JSON answer with an `access_token` was accepted. On 307 and 308 the body is one-shot, so nothing was repeated. The code and the verifier therefore did not leave; the program could be handed a token of someone else's choosing.
+
+AI: Claude Fable 5.2 (Claude Code), at the owner's request: found while re-reading for the parity record, wrote the change, the test and these notes. Reviewed through the pull request.
+
 ## 2027-01-02: every download is checked, and the release tests away from its secrets
 
 Read first:

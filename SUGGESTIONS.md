@@ -1,5 +1,11 @@
 # Suggestions: thalovant-kotlin-sdk
 
+## Give the constructor's HTTP client another name than the hardened one
+
+- **Problem:** `ThalovantControlPlane(httpClient = …)` and the private property `httpClient` (the copy with redirects off and the cleartext check) share a name. In an initializer the bare name is the parameter, which is how `onceHttpClient` sent the browser sign-in's token request on the unhardened client until 0.13.3 (`AUDIT.md`, 2027-01-02).
+- **Proposal:** rename the private property (`hardenedHttpClient`, say) so that a bare `httpClient` after the constructor no longer compiles; the parameter keeps its public name. `HiveMindWssTransport` has the same pair of names (`Transport.kt`, line 62) and no such use today.
+- **Impact:** low effort, no public change; it turns this class of mistake into a compile error.
+
 ## Check the rest of what the build runs
 
 - **Problem:** plugins and libraries are checked now (`gradle/verification-metadata.xml`). Three things are not. `gradle/wrapper/gradle-wrapper.jar` matched Gradle's published checksum when it was compared by hand on 2027-01-02, and no workflow compares it. `auto-release.yml`, job `release`, runs the tests in a job whose token can write to the repository and start workflows. The checksums say a file did not change since 2027-01-02, not who made it: PGP signatures are not verified.
