@@ -144,9 +144,9 @@ hub acted on the message.
 A `ws://` address is refused unless the hub is on this machine (`localhost`,
 `127.0.0.0/8` or `::1`). The access key travels in the address, so on `ws://`
 anyone between the program and the hub can read it. `connect()` and `ask()`
-throw `ThalovantConnectionException`: "Refusing ws:// to <host>: the access key
-would travel unencrypted. Use wss://, or set allowCleartext = true if you trust
-this network."
+throw `ThalovantCleartextRefusedException`, a `ThalovantConnectionException` with
+the `host`: "Refusing ws:// to <host>: the access key would travel unencrypted.
+Use wss://, or set allowCleartext = true if you trust this network."
 
 Use `wss://`. For a hub on a network you trust, such as your own LAN:
 
@@ -158,10 +158,11 @@ val transport = HiveMindWssTransport(identity, allowCleartext = true)
 
 - A program that dialled `ws://` to another machine with 0.13.0 or earlier stops
   connecting until it sets the option or moves to `wss://`.
-- `HubSession.run()` treats the refusal like any failed connection: it keeps
-  trying and logs at `FINE`. Call `connect()` once to see the error.
+- `HubSession.run()` throws it at once too: only you can change the answer.
+  `warm()` stays silent, as for every failure, so a program that never calls
+  `run()` should call `connect()` once to see it.
 - Nothing is looked up. A name that resolves to this machine, or a spelling
-  such as `127.1`, is refused like any other host.
+  such as `127.1` or `[::ffff:127.0.0.1]`, is refused like any other host.
 - `ThalovantClient.fromIdentityFile` has no such option: use
   `ThalovantClient(ThalovantIdentity.fromFile(path), allowCleartext = true)`.
 - On Android the system's own cleartext rule still applies.

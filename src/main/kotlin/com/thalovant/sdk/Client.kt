@@ -21,7 +21,7 @@ import kotlinx.serialization.json.put
  * A plain `ws://` hub address is dialled only on this machine (`localhost`,
  * `127.0.0.0/8`, `::1`): the access key travels in the address, readable by
  * anyone on the way. To any other host [connect] throws
- * [ThalovantConnectionException] unless `allowCleartext` is true; see
+ * [ThalovantCleartextRefusedException] unless `allowCleartext` is true; see
  * [HiveMindWssTransport.allowCleartext].
  *
  * @param allowCleartext Whether a `ws://` link may leave this machine; false

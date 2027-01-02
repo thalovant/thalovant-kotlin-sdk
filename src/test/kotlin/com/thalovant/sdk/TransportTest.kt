@@ -212,16 +212,24 @@ class TransportTest {
             "ws://127.1" to "127.1",
             "ws://0.0.0.0:5678" to "0.0.0.0",
             "ws://[::2]:5678" to "::2",
+            "ws://[2001:DB8:0::7]:5678" to "2001:db8::7",
+            // OkHttp would dial these as plain IPv4; the host is judged as written.
+            "ws://[::ffff:127.0.0.1]:5678" to "::ffff:127.0.0.1",
+            "ws://[::FFFF:7f00:1]/runtime" to "::ffff:7f00:1",
+            "ws://[::ffff:192.168.1.20]:5678" to "::ffff:192.168.1.20",
+            "ws://zoe:mot-PRIVATE@[::ffff:127.0.0.1]:5678" to "::ffff:127.0.0.1",
+            "ws://%6cocalhost:5678" to "%6cocalhost",
         )
         for ((endpoint, host) in cases) {
             val transport = HiveMindWssTransport(identity(endpoint))
             assertFalse(transport.allowCleartext, endpoint)
-            val error = assertFailsWith<ThalovantConnectionException>(endpoint) { transport.endpoint }
+            val error = assertFailsWith<ThalovantCleartextRefusedException>(endpoint) { transport.endpoint }
+            assertEquals(host, error.host, endpoint)
             val message = error.message.orEmpty()
             assertEquals(refusal(host), message, endpoint)
             assertFalse(transport.authorization in message, endpoint)
             assertFalse("authorization=" in message, endpoint)
-            assertFalse("query-PRIVATE" in message, endpoint)
+            assertFalse("PRIVATE" in message, endpoint)
         }
     }
 
@@ -233,6 +241,8 @@ class TransportTest {
             "ws://127.0.0.1:5678" to "ws://127.0.0.1:5678/?authorization=",
             "ws://127.8.9.10" to "ws://127.8.9.10/?authorization=",
             "ws://[::1]:5678" to "ws://[::1]:5678/?authorization=",
+            "ws://[0:0:0:0:0:0:0:1]:5678" to "ws://[::1]:5678/?authorization=",
+            "ws://zoe@localhost:5678" to "ws://zoe@localhost:5678/?authorization=",
             "wss://hub.example" to "wss://hub.example/?authorization=",
             "wss://192.168.1.20:5678" to "wss://192.168.1.20:5678/?authorization=",
         )
@@ -332,8 +342,14 @@ class TransportTest {
         val refused = ThalovantClient(identity("ws://hub.example/runtime"), noiseStore = store)
         assertEquals(
             refusal("hub.example"),
-            assertFailsWith<ThalovantConnectionException> { refused.connect(3000) }.message,
+            assertFailsWith<ThalovantCleartextRefusedException> { refused.connect(3000) }.message,
         )
+        // A call that connects by itself says why too, and so does the doctor.
+        assertEquals("hub.example", assertFailsWith<ThalovantCleartextRefusedException> { refused.ask("quelle heure est-il", 3000) }.host)
+        assertEquals("hub.example", assertFailsWith<ThalovantCleartextRefusedException> { refused.healthcheck(3000) }.host)
+        val report = refused.doctor(3000)
+        assertFalse(report.ok)
+        assertEquals(refusal("hub.example"), report.checks.single { it.name == "connect" }.detail)
 
         val allowed = ThalovantClient(identity("ws://hub.example/runtime"), noiseStore = store, allowCleartext = true)
         assertTrue((allowed.transport as HiveMindWssTransport).allowCleartext)
@@ -344,6 +360,24 @@ class TransportTest {
         // Without the option, a kept session id still builds a transport that refuses.
         val plain = ThalovantClient(identity("ws://hub.example/runtime"), noiseStore = store, hubSessionId = "kitchen")
         assertFalse((plain.transport as HiveMindWssTransport).allowCleartext)
+    }
+
+    @Test
+    fun `a session's run throws the refusal of a real client at once`() = runBlocking {
+        val store = HiveMindNoiseStore(stateDir)
+        // The ladder's first step is ten seconds: a retry would not fit in five.
+        val session = HubSession(
+            connect = { ThalovantClient(identity("ws://hub.example/runtime"), noiseStore = store).also { it.connect(3000) } },
+            warm = false,
+        )
+        try {
+            val refused = assertFailsWith<ThalovantCleartextRefusedException> {
+                kotlinx.coroutines.withTimeout(5_000) { session.run() }
+            }
+            assertEquals("hub.example", refused.host)
+        } finally {
+            session.close()
+        }
     }
 
     @Test

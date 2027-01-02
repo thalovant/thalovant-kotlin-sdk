@@ -29,10 +29,11 @@ private val QUESTION_PAUSES_MS = longArrayOf(250, 500, 1_000, 1_500, 2_000)
 /**
  * Whether [error] is a link that may come back. A hub that refused the
  * credentials or changed its key ([ThalovantIdentityException]) will say so
- * again.
+ * again, and so will this SDK about a `ws://` address it does not dial
+ * ([ThalovantCleartextRefusedException]).
  */
 internal fun questionWorthWaitingFor(error: Throwable): Boolean =
-    error is ThalovantConnectionException ||
+    (error is ThalovantConnectionException && error !is ThalovantCleartextRefusedException) ||
         (error is ThalovantTimeoutException && error !is ThalovantNoReplyException)
 
 internal fun questionNotSentInTime(): ThalovantTimeoutException =

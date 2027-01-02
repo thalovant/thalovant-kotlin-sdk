@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-- **A plain `ws://` hub address is refused unless the hub is on this machine.** The access key travels in the address, so on `ws://` anyone between the program and the hub could read it. `connect()` now throws `ThalovantConnectionException` ("Refusing ws:// to <host>: ...") before anything is dialled. `localhost`, `127.0.0.0/8` and `::1` are dialled as before, and `wss://` is unchanged.
+- **A plain `ws://` hub address is refused unless the hub is on this machine.** The access key travels in the address, so on `ws://` anyone between the program and the hub could read it. `connect()` now throws `ThalovantCleartextRefusedException` (new, a `ThalovantConnectionException` with a `host`; "Refusing ws:// to <host>: ...") before anything is dialled. `localhost`, `127.0.0.0/8` and `::1` are dialled as before, and `wss://` is unchanged.
   - Read first: a program that used `ws://` to another machine stops connecting. Move it to `wss://`, or pass `allowCleartext = true` to `ThalovantClient` or `HiveMindWssTransport` for a network you trust.
-  - `HubSession.run()` treats the refusal like any failed connection and keeps trying; `connect()` and `ask()` throw it.
+  - `HubSession.run()` throws it at once instead of retrying, also when `warm()` or another call meets it during a wait. A question does not wait for the link, and `doctor()` gives the reason. Every other failure is retried as before.
   - The constructors of 0.13.0 are kept, so code compiled against it still links.
-  - Same rule as thalovant-python-sdk (`allow_cleartext`). Test: `TransportTest`.
+  - Same rule as thalovant-python-sdk (`allow_cleartext`). Tests: `TransportTest`, `HomeLinkSessionTest`.
 - **`ThalovantControlPlane.getProfile()`** reads the signed-in account (`GET /v1/users/profile`) as an `AccountProfile`, as `get_profile` does in thalovant-python-sdk. Test: `ControlPlaneTest`.
 - **The Gradle distribution is checked before it is used.** `gradle-wrapper.properties` carries the SHA-256 Gradle publishes for 9.2.0; a download that does not match stops the build.
 - An endpoint the transport will not dial (none, unreadable, refused) now throws before the attempt begins: `connectionInfo` no longer stays at `connecting`.

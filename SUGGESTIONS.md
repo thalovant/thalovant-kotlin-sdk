@@ -6,11 +6,11 @@
 - **Proposal:** on a cluster pod or in CI, run `./gradlew --write-verification-metadata sha256 build`, review and commit `gradle/verification-metadata.xml`; add a wrapper validation step to `ci.yml`, pinned to a commit.
 - **Impact:** medium. The release job runs with publishing secrets, and a swapped plugin would run there.
 
-## Stop `HubSession.run()` on a refusal that cannot change
+## Say it when a background connection cannot ever work
 
-- **Problem:** a `ws://` address the SDK refuses, and an identity with no usable endpoint, come out as `ThalovantConnectionException`. `HubSession.run()` (`keepUp`, `Session.kt`) retries those for ever and logs at `FINE`, and `doctor()` (`Runtime.kt`) shows only "Authenticated WSS connection failed.".
-- **Proposal:** a subclass of `ThalovantConnectionException` for an endpoint the SDK will not dial, thrown at once by `run()` and shown by `doctor()`, in the same round in every SDK.
-- **Impact:** low to medium. Today the cause shows only on a direct `connect()` or `ask()`.
+- **Problem:** `HubSession.warm()` swallows a refused `ws://` address (`ThalovantCleartextRefusedException`) and tries again on its ladder, so a program that only calls `warm()` and `probe()` never learns why it has no link. An identity with no usable endpoint has the same problem in `run()` too: it comes out as a plain `ThalovantConnectionException` (`HiveMindWssTransport.endpoint`) and is retried for ever.
+- **Proposal:** let `warm()` stop after a cleartext refusal and log it once, as thalovant-python-sdk does; give the unusable endpoint a type of its own that `run()` throws at once, in the same round in every SDK.
+- **Impact:** low. Every direct call already throws the reason.
 
 ## Let an app tell the session that the network changed
 

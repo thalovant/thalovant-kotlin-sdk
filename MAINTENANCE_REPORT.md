@@ -1,5 +1,19 @@
 # Maintenance Report
 
+## 2027-01-01 - A session stops on a refused ws:// address
+
+Nothing here was compiled or run, like the entry below. Run `./gradlew build` on JVM 17 and 21 before this is merged.
+
+Why: the refusal of the entry below was a plain `ThalovantConnectionException`, so `HubSession.run()` retried for ever something only the caller can change. The other SDKs stop on it.
+
+Changed: `Errors.kt` (`ThalovantCleartextRefusedException`, with `host`), `Session.kt` (`keepUp`, `ensure`, `cleartextRefused`), `Question.kt` (`questionWorthWaitingFor`), `Runtime.kt` (`doctor`), `Transport.kt` (`cleartextHostToRefuse`: the host is also read as written, so `[::ffff:127.0.0.1]` is now refused), three tests in `HomeLinkSessionTest.kt`, one new and three extended in `TransportTest.kt`, the hashes and two sentences of `contracts/sdk-parity.json`, and the documents.
+
+Not changed: `LinkSupervisor`, the link-keeping vectors, and every other retry. `warm()` still tries a refused address again on its ladder, without a word.
+
+Verification: read against the Python reference's `docs/cleartext-and-tls.md` and session; the parity checker was run on this repository alone. Not run: the compiler, every test, a real hub, a phone.
+
+Transparency Report: AI model Claude Fable 5.2 and Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes. Oversight: done at the owner's request; reviewed through the pull request.
+
 ## 2027-01-01 - Plain ws:// refused, the account profile, the Gradle download checked
 
 Nothing here was compiled or run. The laptop it was written on runs no builds, and Actions is off in this repository. Run `./gradlew build` on JVM 17 and 21 before this is merged.
@@ -19,7 +33,7 @@ Changed:
 Caveats:
 
 - A program that dials `ws://` to another machine stops connecting until it moves to `wss://` or sets `allowCleartext`.
-- `HubSession.run()` retries the refusal for ever and logs it only at `FINE`; `connect()` and `ask()` throw it.
+- `HubSession.run()` retried the refusal for ever; the entry above fixes it.
 - The profile fields come from the Python reference's description, not from an answer of the real API.
 
 Verification: the code and tests were read against the Python reference; the checksum was fetched again and matches; the parity checker was run on this repository alone. The refreshed hashes say that the files were reviewed, not that their tests passed. Not run: the compiler, every test, the Gradle wrapper with the new checksum, a real hub, the real API, a phone.

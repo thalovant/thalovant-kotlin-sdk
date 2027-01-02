@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
@@ -91,7 +92,7 @@ public class HiveMindWssTransport(
      * between this program and the hub reads it. A `ws://` link is therefore
      * dialled only to `localhost`, `127.0.0.0/8` and `::1`, which never leave
      * the machine; to any other host [endpoint] and [connect] throw
-     * [ThalovantConnectionException]. Set this to true for a hub on a network
+     * [ThalovantCleartextRefusedException]. Set this to true for a hub on a network
      * you trust, such as one on your own LAN that has no certificate. `wss://`
      * is never affected.
      */
@@ -347,9 +348,9 @@ public class HiveMindWssTransport(
      * secret.
      *
      * Throws [ThalovantConnectionException] when the identity has no usable
-     * WSS endpoint, and when the endpoint is plain `ws://` to a host that is
-     * not loopback while [allowCleartext] is false. That message names the
-     * host and nothing else: never the key, never the query.
+     * WSS endpoint, and [ThalovantCleartextRefusedException] when the endpoint
+     * is plain `ws://` to a host that is not loopback while [allowCleartext]
+     * is false.
      */
     public val endpoint: String
         get() {
@@ -367,14 +368,8 @@ public class HiveMindWssTransport(
             val url = ("http" + raw.substring(2)).toHttpUrlOrNull()
                 ?: throw ThalovantConnectionException("Invalid WSS endpoint.")
             // Before the key joins the address: on ws:// it would cross the
-            // network readable. The host is the parsed one, the one dialled,
-            // so "ws://127.0.0.1@hub.example" is judged as hub.example.
-            if (!url.isHttps && !allowCleartext && !isLoopbackHubHost(url.host)) {
-                throw ThalovantConnectionException(
-                    "Refusing ws:// to ${url.host}: the access key would travel unencrypted. " +
-                        "Use wss://, or set allowCleartext = true if you trust this network.",
-                )
-            }
+            // network readable.
+            if (!allowCleartext) cleartextHostToRefuse(raw, url)?.let { throw ThalovantCleartextRefusedException(it) }
             val builder = url.newBuilder().query(null)
             // Compare decoded names: %61uthorization is the same parameter.
             for (index in 0 until url.querySize) {
@@ -976,6 +971,33 @@ public class HiveMindWssTransport(
             .pingInterval(30, TimeUnit.SECONDS)
             .build()
     }
+}
+
+/**
+ * The host to refuse when [endpoint], a `ws://` or `wss://` address that
+ * OkHttp read as [url], would send the access key readable over a network;
+ * null when it may be dialled.
+ *
+ * The host dialled decides, so `ws://127.0.0.1@hub.example` is `hub.example`.
+ * But OkHttp also rewrites some hosts to `127.0.0.1` or `localhost`, such as
+ * the IPv4-mapped `[::ffff:127.0.0.1]`. Every SDK reads the host as written,
+ * so those are refused, under the name they were written with.
+ */
+internal fun cleartextHostToRefuse(endpoint: String, url: HttpUrl): String? {
+    if (url.isHttps || url.host == "::1") return null
+    val written = writtenHost(endpoint)
+    val dialsLoopback = isLoopbackHubHost(url.host)
+    if (dialsLoopback && written == url.host) return null
+    val rewritten = dialsLoopback || (':' in written && ':' !in url.host)
+    return if (rewritten) written else url.host
+}
+
+/** The host of [endpoint] as it was written, in lower case: no user, port or brackets. */
+private fun writtenHost(endpoint: String): String {
+    val authority = endpoint.trim().substringAfter("://").trimStart('/', '\\')
+        .takeWhile { it !in "/\\?#" }.substringAfterLast('@')
+    val host = if (authority.startsWith("[")) authority.substring(1).substringBefore(']') else authority.substringBefore(':')
+    return host.lowercase()
 }
 
 /**
