@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.2
 
 - **The build checks everything it downloads.** `gradle/verification-metadata.xml` lists the SHA-256 of every plugin and library the build, the tests, the SBOM and the publishing use; a file that is not listed, or that changed, stops the build. Nothing changes in the SDK itself. If you build from source after changing a dependency, refresh the file (`FAQ.md`).
 - The release builds and tests in a job that holds no secret; the job with the Maven Central token and the signing key only publishes.

@@ -32,7 +32,7 @@ Full documentation: <https://docs.thalovant.com/developers/sdks/kotlin/>
 
 ```kotlin
 dependencies {
-    implementation("com.thalovant:thalovant-sdk:0.13.1")
+    implementation("com.thalovant:thalovant-sdk:0.13.2")
 }
 ```
 
