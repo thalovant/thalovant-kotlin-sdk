@@ -1,5 +1,65 @@
 # Maintenance Report
 
+## 2027-01-01 - A ws:// link to this machine never goes through the system's proxy
+
+Nothing here was compiled or run on the laptop it was written on; CI on the pull request has to.
+
+Why: a `ws://` link to this machine is allowed because it does not leave it. A `ProxySelector` that names a proxy for `localhost`, a program's own or Android's, sent it to that proxy with the access key readable.
+
+Changed: `Transport.kt` (`clientFor`, used by `connectOnce`), two tests in `TransportTest.kt`, the hashes and a sentence of `contracts/sdk-parity.json`, `README.md`, `CHANGELOG.md`, `AUDIT.md`.
+
+Decision: the guard also covers a client the caller supplied, because such a client inherits the system's selector silently. A proxy set on it with `.proxy(...)` is always the caller's own choice and is kept. A selector set on it with `.proxySelector(...)` cannot be told from an inherited one, so it is not asked for these links.
+
+Not changed: `wss://`, an allowed `ws://` link to another machine, and the account API (see `AUDIT.md`).
+
+Verification: what OkHttp 4.12.0 does with a proxy is assumed from knowledge of it, and the two tests are there to prove it; the parity checker was run on this repository alone. Not run: the compiler, every test, a phone with a Wi-Fi proxy.
+
+Found by the first CI run: with `Proxy.NO_PROXY`, a plain Java socket still asked the system's selector for a SOCKS proxy. `DirectSockets` (`Transport.kt`) asks none.
+
+Review finding, same day: OkHttp followed a redirect of the upgrade request. `clientFor` turns that off for every hub link, with a test.
+
+Transparency Report: AI model Claude Fable 5.2 and Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes. Oversight: done at the owner's request; reviewed through the pull request.
+
+## 2027-01-01 - A session stops on a refused ws:// address
+
+Nothing here was compiled or run, like the entry below. Run `./gradlew build` on JVM 17 and 21 before this is merged.
+
+Why: the refusal of the entry below was a plain `ThalovantConnectionException`, so `HubSession.run()` retried for ever something only the caller can change. The other SDKs stop on it.
+
+Changed: `Errors.kt` (`ThalovantCleartextRefusedException`, with `host`), `Session.kt` (`keepUp`, `ensure`, `cleartextRefused`), `Question.kt` (`questionWorthWaitingFor`), `Runtime.kt` (`doctor`), `Transport.kt` (`cleartextHostToRefuse`: the host is also read as written, so `[::ffff:127.0.0.1]` is now refused), three tests in `HomeLinkSessionTest.kt`, one new and three extended in `TransportTest.kt`, the hashes and two sentences of `contracts/sdk-parity.json`, and the documents.
+
+Not changed: `LinkSupervisor`, the link-keeping vectors, and every other retry. `warm()` still tries a refused address again on its ladder, without a word.
+
+Verification: read against the Python reference's `docs/cleartext-and-tls.md` and session; the parity checker was run on this repository alone. Not run: the compiler, every test, a real hub, a phone.
+
+Transparency Report: AI model Claude Fable 5.2 and Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes. Oversight: done at the owner's request; reviewed through the pull request.
+
+## 2027-01-01 - Plain ws:// refused, the account profile, the Gradle download checked
+
+Nothing here was compiled or run. The laptop it was written on runs no builds, and Actions is off in this repository. Run `./gradlew build` on JVM 17 and 21 before this is merged.
+
+Why: a security and parity review found that the SDK dialled `ws://` to any host with the access key readable in the address, that `get_profile` of the Python reference was missing, and that the Gradle distribution was not checked before it ran.
+
+Changed:
+
+- `Transport.kt`: `endpoint` refuses `ws://` to a host that is not loopback (`isLoopbackHubHost`) unless `allowCleartext` is true; `connectOnce` reads the endpoint before anything else.
+- `Client.kt`: `allowCleartext` on `ThalovantClient`, passed to the transport it builds. Both classes keep their 0.13.0 constructors, because a new default parameter changes the JVM signature.
+- `ControlPlane.kt`: `getProfile()` and `AccountProfile`.
+- `gradle/wrapper/gradle-wrapper.properties`: `distributionSha256Sum`, read from `https://services.gradle.org/distributions/gradle-9.2.0-bin.zip.sha256`, which redirects to `downloads.gradle.org`.
+- Tests: seven in `TransportTest.kt` and one older one that now passes `allowCleartext`, three in `ControlPlaneTest.kt`.
+- `contracts/sdk-parity.json`: the hashes of the five changed source and test files, and a sentence each under `control` and `runtime`. No reference digest was added.
+- `README.md`, `CHANGELOG.md`, `FAQ.md`, `QUICK_FACTS.md`, `AUDIT.md`, `SUGGESTIONS.md`. The version is unchanged.
+
+Caveats:
+
+- A program that dials `ws://` to another machine stops connecting until it moves to `wss://` or sets `allowCleartext`.
+- `HubSession.run()` retried the refusal for ever; the entry above fixes it.
+- The profile fields come from the Python reference's description, not from an answer of the real API.
+
+Verification: the code and tests were read against the Python reference; the checksum was fetched again and matches; the parity checker was run on this repository alone. The refreshed hashes say that the files were reviewed, not that their tests passed. Not run: the compiler, every test, the Gradle wrapper with the new checksum, a real hub, the real API, a phone.
+
+Transparency Report: AI model Claude Fable 5.2 and Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes. Oversight: done at the owner's request; reviewed through the pull request.
+
 ## 2027-01-01 - The version commit is pushed by an app; main takes pull requests only
 
 Why: since 2027-01-01 every default branch of the organisation refuses a direct push (rule "pull request required", after the intruder's pushes of 2026-12-31). Auto Release pushed its version commit to `main` with the workflow token, so every release would have stopped at that push.

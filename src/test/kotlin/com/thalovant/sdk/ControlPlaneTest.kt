@@ -312,6 +312,67 @@ class ControlPlaneTest {
     }
 
     @Test
+    fun `getProfile reads the signed-in account from inside data, with the bearer token`() = runBlocking {
+        enqueueJson(
+            200,
+            """{"data":{"id":"user-1","email":"zoe.berube@example.com","display_name":"Zoé Bérubé","role":"user","locale":"fr-CA"}}""",
+        )
+
+        val profile = api(accessToken = "token").getProfile()
+
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/api/v1/users/profile", request.path)
+        assertEquals("Bearer token", request.getHeader("Authorization"))
+        assertEquals("user-1", profile.id)
+        assertEquals("zoe.berube@example.com", profile.email)
+        assertEquals("Zoé Bérubé", profile.displayName)
+        assertEquals("user", profile.role)
+        // A field this SDK does not model is still there, as the API sent it.
+        assertEquals("fr-CA", profile.raw["locale"]?.jsonPrimitive?.content)
+        assertNull(profile.raw["data"])
+    }
+
+    @Test
+    fun `getProfile reads an answer with no data object as the profile itself, and requires no field`() = runBlocking {
+        // The Python reference returns what is inside data when that is an
+        // object, and the whole answer otherwise; it checks no field.
+        enqueueJson(200, """{"id":"user-2","email":"","display_name":null,"role":7}""")
+        enqueueJson(200, """{"data":"elsewhere","id":"user-3"}""")
+        val api = api(accessToken = "token")
+
+        val bare = api.getProfile()
+        assertEquals("user-2", bare.id)
+        assertNull(bare.email)
+        assertNull(bare.displayName)
+        assertNull(bare.role)
+        assertEquals("7", bare.raw["role"]?.jsonPrimitive?.content)
+
+        val odd = api.getProfile()
+        assertEquals("user-3", odd.id)
+        assertEquals("elsewhere", odd.raw["data"]?.jsonPrimitive?.content)
+        assertEquals(AccountProfile(id = "user-3", raw = odd.raw), odd)
+    }
+
+    @Test
+    fun `getProfile needs a token, and the API's refusals come as every other call's`() = runBlocking {
+        val missing = assertFailsWith<ThalovantApiException> { api().getProfile() }
+        assertEquals("Missing Thalovant API access token.", missing.message)
+        assertNull(missing.statusCode)
+        assertEquals(0, server.requestCount)
+
+        enqueueJson(401, """{"detail":"Could not validate credentials"}""")
+        enqueueJson(404, """{"detail":"Not Found"}""")
+        val api = api(accessToken = "token")
+
+        val refused = assertFailsWith<ThalovantAuthException> { api.getProfile() }
+        assertEquals(401, refused.statusCode)
+        val absent = assertFailsWith<ThalovantApiException> { api.getProfile() }
+        assertEquals(404, absent.statusCode)
+        assertFalse(absent is ThalovantAuthException)
+    }
+
+    @Test
     fun `gets a typed durable operation`() = runBlocking {
         enqueueJson(
             200,

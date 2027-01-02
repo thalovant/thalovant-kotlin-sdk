@@ -17,6 +17,16 @@ import kotlinx.serialization.json.put
  *
  * Supports the HiveMind v3 Noise WSS transport only; requesting `https` or `mqtt` throws
  * [ThalovantUnsupportedProtocolException].
+ *
+ * A plain `ws://` hub address is dialled only on this machine (`localhost`,
+ * `127.0.0.0/8`, `::1`): the access key travels in the address, readable by
+ * anyone on the way. To any other host [connect] throws
+ * [ThalovantCleartextRefusedException] unless `allowCleartext` is true; see
+ * [HiveMindWssTransport.allowCleartext].
+ *
+ * @param allowCleartext Whether a `ws://` link may leave this machine; false
+ *   by default. Used for the transport this client builds: a `transport` you
+ *   pass in takes the option itself.
  */
 public class ThalovantClient(
     public val identity: ThalovantIdentity,
@@ -26,7 +36,27 @@ public class ThalovantClient(
     private val emptyReplyWaitMs: Long = 5000,
     userAgent: String = DEFAULT_USER_AGENT,
     noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
+    allowCleartext: Boolean = false,
 ) {
+    /**
+     * The constructor as it was before `allowCleartext` existed (0.13.0 and
+     * earlier), which refuses `ws://` to another machine.
+     *
+     * Adding a parameter to a Kotlin constructor removes its old JVM
+     * signatures: the one Java calls, and the defaults bridge a Kotlin caller
+     * compiled against it calls. This keeps both. A Kotlin call that leaves
+     * `allowCleartext` out resolves here, and gets false.
+     */
+    public constructor(
+        identity: ThalovantIdentity,
+        transport: HiveMindRuntimeTransport? = null,
+        protocol: HubProtocol? = null,
+        replySettleMs: Long = 250,
+        emptyReplyWaitMs: Long = 5000,
+        userAgent: String = DEFAULT_USER_AGENT,
+        noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
+    ) : this(identity, transport, protocol, replySettleMs, emptyReplyWaitMs, userAgent, noiseStore, false)
+
     /**
      * A client that keeps one session id on the hub, so that what the hub says
      * later, such as a reminder, still arrives after a reconnect.
@@ -50,11 +80,36 @@ public class ThalovantClient(
     ) : this(
         identity,
         transportForProtocol(identity, protocol ?: defaultRuntimeProtocol(identity), userAgent, noiseStore, hubSessionId),
-        null, replySettleMs, emptyReplyWaitMs, userAgent, noiseStore,
+        null, replySettleMs, emptyReplyWaitMs, userAgent, noiseStore, false,
+    )
+
+    /**
+     * A client that keeps one session id on the hub ([hubSessionId], with the
+     * rules of the constructor above) and also says whether a plain `ws://`
+     * link may leave this machine ([allowCleartext]; see
+     * [HiveMindWssTransport.allowCleartext]).
+     */
+    public constructor(
+        identity: ThalovantIdentity,
+        protocol: HubProtocol? = null,
+        replySettleMs: Long = 250,
+        emptyReplyWaitMs: Long = 5000,
+        userAgent: String = DEFAULT_USER_AGENT,
+        noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
+        hubSessionId: String,
+        allowCleartext: Boolean,
+    ) : this(
+        identity,
+        transportForProtocol(
+            identity, protocol ?: defaultRuntimeProtocol(identity), userAgent, noiseStore, hubSessionId, allowCleartext,
+        ),
+        null, replySettleMs, emptyReplyWaitMs, userAgent, noiseStore, allowCleartext,
     )
 
     internal val transport: HiveMindRuntimeTransport =
-        transport ?: transportForProtocol(identity, protocol ?: defaultRuntimeProtocol(identity), userAgent, noiseStore)
+        transport ?: transportForProtocol(
+            identity, protocol ?: defaultRuntimeProtocol(identity), userAgent, noiseStore, allowCleartext = allowCleartext,
+        )
 
     /** The session of a message that is given none: the kept one, or a new one each time. */
     internal fun defaultSessionId(): String = (transport as? HiveMindWssTransport)?.hubSessionId ?: newSessionId()
@@ -784,6 +839,7 @@ private fun transportForProtocol(
     userAgent: String,
     noiseStore: HiveMindNoiseStore,
     hubSessionId: String? = null,
+    allowCleartext: Boolean = false,
 ): HiveMindRuntimeTransport = when (protocol) {
     HubProtocol.WSS -> {
         if (identity.endpointFor(HubProtocol.WSS) == null) {
@@ -791,8 +847,13 @@ private fun transportForProtocol(
                 "WSS is enabled, but the identity does not include a WSS endpoint.",
             )
         }
-        if (hubSessionId == null) HiveMindWssTransport(identity, userAgent, noiseStore = noiseStore)
-        else HiveMindWssTransport(identity, userAgent, noiseStore = noiseStore, hubSessionId = hubSessionId)
+        if (hubSessionId == null) {
+            HiveMindWssTransport(identity, userAgent, noiseStore = noiseStore, allowCleartext = allowCleartext)
+        } else {
+            HiveMindWssTransport(
+                identity, userAgent, noiseStore = noiseStore, hubSessionId = hubSessionId, allowCleartext = allowCleartext,
+            )
+        }
     }
     HubProtocol.HTTPS -> throw ThalovantUnsupportedProtocolException(
         "The HTTPS long-poll transport is not supported by thalovant-kotlin-sdk. Use wss.",

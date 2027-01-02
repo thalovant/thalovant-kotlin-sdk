@@ -194,6 +194,8 @@ public class HubSession(connect: suspend () -> ThalovantClient,
     private val listeners = linkedSetOf<Listener>()
     private val closing = CompletableDeferred<Unit>()
     private val linkUp = MutableStateFlow(false)
+    /** The last dial, whichever call made it, ended in this SDK's refusal of a `ws://` address; [run] does not wait then. */
+    private val cleartextRefused = MutableStateFlow(false)
     internal val supervisor = LinkSupervisor(policy)
     /** The looks of each [run] under way. */
     private val moving = CopyOnWriteArrayList<Moves>()
@@ -269,6 +271,7 @@ public class HubSession(connect: suspend () -> ThalovantClient,
                 client=fresh;retryAt=0.0;retryWait=policy.retrySeconds;linkProof.cameUp()
             }
             linkUp.value = true
+            cleartextRefused.value = false
             // A link made here is up, whichever call made it: connect(),
             // reply(), an ask or an emit, or warm(). Recording it only in
             // connect() left a refusal run() had seen still counting after an
@@ -278,6 +281,7 @@ public class HubSession(connect: suspend () -> ThalovantClient,
             return fresh
         } catch (error: Exception) {
             synchronized(lock) { retryAt=clock()+retryWait;retryWait=policy.nextWait(retryWait);retired=fresh }
+            if (error !is CancellationException) cleartextRefused.value = error is ThalovantCleartextRefusedException
             cleanupAfterFailure(error, question)
             throw error
         }
@@ -417,7 +421,9 @@ public class HubSession(connect: suspend () -> ThalovantClient,
      * Makes one attempt now: returns with a live link, or throws why there is none.
      *
      * [ThalovantIdentityException] when the hub turned the credentials away --
-     * a connection it has not admitted yet, or one that was deleted -- and
+     * a connection it has not admitted yet, or one that was deleted --
+     * [ThalovantCleartextRefusedException] for a `ws://` address this SDK does
+     * not dial, and
      * [ThalovantConnectionException] or [ThalovantTimeoutException] for
      * everything else. A link already up is kept; this does not dial again.
      * Not held back by the retry ladder: a host that asks gets an attempt.
@@ -459,7 +465,10 @@ public class HubSession(connect: suspend () -> ThalovantClient,
      * hub whose key no longer matches the pinned one
      * ([ThalovantHubIdentityChangedException]) is thrown at once: waiting does
      * not change a key. Neither does a hub that rejected this client's own key
-     * ([ThalovantClientKeyRejectedException]): thrown at once too. Anything
+     * ([ThalovantClientKeyRejectedException]): thrown at once too. So is a
+     * `ws://` address this SDK does not dial
+     * ([ThalovantCleartextRefusedException]), also when another call or [warm]
+     * meets it while this waits for its next attempt. Anything
      * that is not a connection failure is thrown as it happens.
      *
      * Every attempt, drop and recovery is logged at `FINE` on the
@@ -522,6 +531,12 @@ public class HubSession(connect: suspend () -> ThalovantClient,
                 log.fine { "hub link: the hub's key changed (${changed.message})" }
                 decide(LinkOutcome.KEY_CHANGED)
                 throw changed
+            } catch (refused: ThalovantCleartextRefusedException) {
+                // Not the hub's word, so not the supervisor's to judge:
+                // nothing was dialled, and only the caller can change it.
+                if (isClosed()) return
+                log.fine { "hub link: not dialled (${refused.message})" }
+                throw refused
             } catch (refusal: ThalovantIdentityException) {
                 if (isClosed()) return
                 log.fine { "hub link: refused (${refusal.message})" }
@@ -543,8 +558,12 @@ public class HubSession(connect: suspend () -> ThalovantClient,
                 continue
             }
             log.fine { "hub link: next attempt in ${decision.waitSeconds}s" }
-            // A link another call brings up meanwhile is one to watch.
-            awaitAny(decision.waitSeconds, { connected.first { it } }, { moves.seen.first { it != before } })
+            // A link another call brings up meanwhile is one to watch, and a
+            // refused address one it met is for the next attempt to throw now.
+            awaitAny(
+                decision.waitSeconds, { connected.first { it } }, { moves.seen.first { it != before } },
+                { cleartextRefused.first { it } },
+            )
             moves.look()
             if (moves.seen.value != before) startAfresh()
         }

@@ -1,6 +1,7 @@
 package com.thalovant.sdk
 
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -253,6 +254,80 @@ class HomeLinkSessionTest {
         val broken = HubSession(connect = { throw IllegalArgumentException("identity file is missing access_key") }, policy = fast, warm = false)
         assertFailsWith<IllegalArgumentException> { withTimeout(5_000) { broken.run() } }
         broken.close()
+    }
+
+    @Test
+    fun `a ws address the SDK refuses is thrown at once, also when warm met it first`(): Unit = runBlocking {
+        val attempts = AtomicInteger()
+        val session = HubSession(connect = { attempts.incrementAndGet(); throw ThalovantCleartextRefusedException("hub.example") })
+        try {
+            // warm() swallowed it, and its ladder now waits ten seconds.
+            eventually { session.retryAt > 0.0 }
+            assertEquals(1, attempts.get())
+            val refused = assertFailsWith<ThalovantCleartextRefusedException> { withTimeout(5_000) { session.run() } }
+            assertEquals("hub.example", refused.host)
+            assertEquals(2, attempts.get())
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
+    fun `run does not wait out its ladder when warm meets the refusal, and waits out any other failure`(): Unit = runBlocking {
+        val attempts = AtomicInteger()
+        val now = AtomicInteger()
+        val session = HubSession(
+            connect = {
+                if (attempts.incrementAndGet() == 1) throw ThalovantConnectionException("offline")
+                throw ThalovantCleartextRefusedException("hub.example")
+            },
+            policy = HubSessionPolicy(retrySeconds = 60.0, retryCeilingSeconds = 120.0),
+            clock = { now.get().toDouble() },
+            warm = false,
+        )
+        val running = async(Dispatchers.Default) { runCatching { session.run() } }
+        try {
+            eventually { session.retryAt > 0.0 }
+            delay(200)
+            assertFalse(running.isCompleted, "an ordinary failure is waited out")
+            assertEquals(1, attempts.get())
+            now.set(1_000) // past warm()'s own wait; run() waits in real time
+            assertNotNull(session.warm()).join()
+            val ended = withTimeout(5_000) { running.await() }.exceptionOrNull()
+            assertEquals("hub.example", assertIs<ThalovantCleartextRefusedException>(ended).host)
+            assertEquals(3, attempts.get())
+        } finally {
+            running.cancelAndJoin()
+            session.close()
+        }
+    }
+
+    @Test
+    fun `a question does not wait for a link the SDK refuses to dial`(): Unit = runBlocking {
+        val outbox = Outbox()
+        val refusals = AtomicInteger()
+        val session = HubSession(
+            connect = {
+                if (outbox.offline) {
+                    refusals.incrementAndGet()
+                    throw ThalovantCleartextRefusedException("hub.example")
+                }
+                outbox.client().also { it.connect() }
+            },
+            warm = false,
+        )
+        try {
+            // The session has had a link, so a dropped one is waited for, up to six seconds.
+            session.connect()
+            outbox.offline = true
+            outbox.connected = false
+            assertFailsWith<ThalovantCleartextRefusedException> { session.ask("quelle heure est-il", timeoutMs = 10_000) }
+            assertEquals(1, refusals.get())
+        } finally {
+            session.close()
+        }
+        assertFalse(questionWorthWaitingFor(ThalovantCleartextRefusedException("hub.example")))
+        assertTrue(questionWorthWaitingFor(ThalovantConnectionException("the link dropped")))
     }
 
     @Test

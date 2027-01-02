@@ -139,6 +139,38 @@ key they throw `ThalovantClientKeyRejectedException`: pair the client again, or
 use the key folder it was paired with. A send that returns does not say that the
 hub acted on the message.
 
+### A hub on plain `ws://`
+
+A `ws://` address is refused unless the hub is on this machine (`localhost`,
+`127.0.0.0/8` or `::1`). The access key travels in the address, so on `ws://`
+anyone between the program and the hub can read it. `connect()` and `ask()`
+throw `ThalovantCleartextRefusedException`, a `ThalovantConnectionException` with
+the `host`: "Refusing ws:// to <host>: the access key would travel unencrypted.
+Use wss://, or set allowCleartext = true if you trust this network."
+
+Use `wss://`. For a hub on a network you trust, such as your own LAN:
+
+```kotlin
+val client = ThalovantClient(identity, allowCleartext = true)
+// or, with a transport of your own
+val transport = HiveMindWssTransport(identity, allowCleartext = true)
+```
+
+- A program that dialled `ws://` to another machine with 0.13.0 or earlier stops
+  connecting until it sets the option or moves to `wss://`.
+- `HubSession.run()` throws it at once too: only you can change the answer.
+  `warm()` stays silent, as for every failure, so a program that never calls
+  `run()` should call `connect()` once to see it.
+- Nothing is looked up. A name that resolves to this machine, or a spelling
+  such as `127.1` or `[::ffff:127.0.0.1]`, is refused like any other host.
+- `ThalovantClient.fromIdentityFile` has no such option: use
+  `ThalovantClient(ThalovantIdentity.fromFile(path), allowCleartext = true)`.
+- A `ws://` link to this machine never goes through the system's proxy, which
+  would receive the key. A proxy you set yourself with `.proxy(...)` on your own
+  `httpClient` is used.
+- On Android the system's own cleartext rule still applies.
+- thalovant-python-sdk has the same rule (`allow_cleartext`).
+
 ## Sign in
 
 ```kotlin
@@ -185,6 +217,10 @@ opens the URL your own way, and `prompt` presents it yourself.
 
 The result is a scoped API token that lasts 365 days and is listed in the
 dashboard. It counts against your plan. `api.revokeApiToken()` revokes it.
+
+`api.getProfile()` reads the signed-in account (`GET /v1/users/profile`) as an
+`AccountProfile`: `id`, `email`, `displayName`, `role`, and `raw` for the rest.
+The four text fields can be null, and printing the profile prints the email address.
 
 A denied sign-in throws `ThalovantDeviceLoginDeniedException`. A browser
 sign-in that nobody answers within 300 seconds (`timeoutMillis`) throws

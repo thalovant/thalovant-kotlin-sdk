@@ -2,10 +2,15 @@ package com.thalovant.sdk
 
 import kotlinx.coroutines.ensureActive
 
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.Socket
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.selects.select
@@ -18,6 +23,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
@@ -83,6 +89,23 @@ public class HiveMindWssTransport(
      * [sendHiveFrame].
      */
     private val acceptanceWindowMs: Long = DEFAULT_ACCEPTANCE_WINDOW_MS,
+    /**
+     * Whether a plain `ws://` link may be dialled to a host that is not this
+     * machine. False unless the caller says otherwise.
+     *
+     * The access key is sent in the link's address, so on `ws://` anyone
+     * between this program and the hub reads it. A `ws://` link is therefore
+     * dialled only to `localhost`, `127.0.0.0/8` and `::1`, which never leave
+     * the machine; to any other host [endpoint] and [connect] throw
+     * [ThalovantCleartextRefusedException]. Set this to true for a hub on a network
+     * you trust, such as one on your own LAN that has no certificate. `wss://`
+     * is never affected.
+     *
+     * A `ws://` link to this machine is dialled without the system's proxy,
+     * which would receive the key. That holds for an `httpClient` you pass in
+     * too, unless you set a proxy on it with [OkHttpClient.Builder.proxy].
+     */
+    public val allowCleartext: Boolean = false,
 ) : HiveMindRuntimeTransport {
     /**
      * The constructor as it was before [acceptanceWindowMs] existed (0.7.12
@@ -99,7 +122,23 @@ public class HiveMindWssTransport(
         userAgent: String = DEFAULT_USER_AGENT,
         httpClient: OkHttpClient? = null,
         noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
-    ) : this(identity, userAgent, httpClient, noiseStore, DEFAULT_ACCEPTANCE_WINDOW_MS)
+    ) : this(identity, userAgent, httpClient, noiseStore, DEFAULT_ACCEPTANCE_WINDOW_MS, false)
+
+    /**
+     * The constructor as it was before [allowCleartext] existed (0.13.0 and
+     * earlier), which refuses `ws://` to another machine.
+     *
+     * Kept for the same reason as the one above: the new parameter removed
+     * this JVM signature and its defaults bridge. A Kotlin call that leaves
+     * [allowCleartext] out resolves here or above, and gets false.
+     */
+    public constructor(
+        identity: ThalovantIdentity,
+        userAgent: String = DEFAULT_USER_AGENT,
+        httpClient: OkHttpClient? = null,
+        noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
+        acceptanceWindowMs: Long = DEFAULT_ACCEPTANCE_WINDOW_MS,
+    ) : this(identity, userAgent, httpClient, noiseStore, acceptanceWindowMs, false)
 
     /**
      * A transport whose every connection gives the hub the same session id;
@@ -113,7 +152,24 @@ public class HiveMindWssTransport(
         noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
         acceptanceWindowMs: Long = DEFAULT_ACCEPTANCE_WINDOW_MS,
         hubSessionId: String,
-    ) : this(identity, userAgent, httpClient, noiseStore, acceptanceWindowMs) {
+    ) : this(identity, userAgent, httpClient, noiseStore, acceptanceWindowMs, false) {
+        this.hubSessionId = checkedHubSessionId(hubSessionId)
+    }
+
+    /**
+     * A transport with a kept session id ([hubSessionId]) that also says
+     * whether a plain `ws://` link may leave this machine ([allowCleartext]).
+     * Throws [IllegalArgumentException] for an id a hub could not use.
+     */
+    public constructor(
+        identity: ThalovantIdentity,
+        userAgent: String = DEFAULT_USER_AGENT,
+        httpClient: OkHttpClient? = null,
+        noiseStore: HiveMindNoiseStore = HiveMindNoiseStore.forIdentity(identity),
+        acceptanceWindowMs: Long = DEFAULT_ACCEPTANCE_WINDOW_MS,
+        hubSessionId: String,
+        allowCleartext: Boolean,
+    ) : this(identity, userAgent, httpClient, noiseStore, acceptanceWindowMs, allowCleartext) {
         this.hubSessionId = checkedHubSessionId(hubSessionId)
     }
 
@@ -295,6 +351,16 @@ public class HiveMindWssTransport(
     public val authorization: String
         get() = Base64.getEncoder().encodeToString("$userAgent:${identity.accessKey}".toByteArray(Charsets.UTF_8))
 
+    /**
+     * The address this transport dials: the identity's WSS endpoint with the
+     * access key added as its `authorization` query value. Treat it as a
+     * secret.
+     *
+     * Throws [ThalovantConnectionException] when the identity has no usable
+     * WSS endpoint, and [ThalovantCleartextRefusedException] when the endpoint
+     * is plain `ws://` to a host that is not loopback while [allowCleartext]
+     * is false.
+     */
     public val endpoint: String
         get() {
             val given = identity.endpointFor(HubProtocol.WSS)
@@ -310,6 +376,9 @@ public class HiveMindWssTransport(
             // the scheme for parsing, then restore the public WebSocket URL.
             val url = ("http" + raw.substring(2)).toHttpUrlOrNull()
                 ?: throw ThalovantConnectionException("Invalid WSS endpoint.")
+            // Before the key joins the address: on ws:// it would cross the
+            // network readable.
+            if (!allowCleartext) cleartextHostToRefuse(raw, url)?.let { throw ThalovantCleartextRefusedException(it) }
             val builder = url.newBuilder().query(null)
             // Compare decoded names: %61uthorization is the same parameter.
             for (index in 0 until url.querySize) {
@@ -363,6 +432,10 @@ public class HiveMindWssTransport(
         if (connected && handshakeComplete) {
             return
         }
+        // Read before anything is changed: an endpoint this transport will
+        // not dial -- none, an unreadable one, ws:// to another machine --
+        // throws here and leaves the transport as it was, with no dial begun.
+        val target = endpoint
         beforeDial()
         val (attempt, dialled) = synchronized(sendLock) {
             // Under the lock a close also takes: one before this is seen here,
@@ -383,12 +456,13 @@ public class HiveMindWssTransport(
             generation to link
         }
         val request = Request.Builder()
-            .url(endpoint)
+            .url(target)
             .header("User-Agent", userAgent)
             .build()
+        val dialler = clientFor(request.url)
         val webSocket = synchronized(sendLock) {
             check(attempt == generation) { "HiveMind connection was cancelled." }
-            client.newWebSocket(request, SocketListener(attempt)).also { socket = it }
+            dialler.newWebSocket(request, SocketListener(attempt)).also { socket = it }
         }
         try {
             opened.await()
@@ -428,6 +502,33 @@ public class HiveMindWssTransport(
             webSocket.cancel()
             throw error
         }
+    }
+
+    /**
+     * The client to dial [url] with: [client], with two differences that keep
+     * the access key, which is in the address, where it was sent.
+     *
+     * - No redirect is followed, on any link: a hub never answers with one, and
+     *   the next address could be a plain `http://` one.
+     * - A plain link to this machine takes no proxy from the system. It is
+     *   allowed because it never leaves the machine, but OkHttp asks
+     *   `ProxySelector.getDefault()`, and a program's own selector or Android's
+     *   Wi-Fi proxy can name a proxy for `localhost` too. A client the caller
+     *   supplied inherits that selector without a word, and one it chose cannot
+     *   be told from it, so the guard is for both. Only [OkHttpClient.proxy] is
+     *   always set by hand: it is kept.
+     *
+     * Every other setting of the client is kept as well.
+     */
+    private fun clientFor(url: HttpUrl): OkHttpClient {
+        val builder = client.newBuilder().followRedirects(false).followSslRedirects(false)
+        if (!url.isHttps && client.proxy == null && isLoopbackHubHost(url.host)) {
+            builder.proxy(Proxy.NO_PROXY)
+            // Without an HTTP proxy, a plain Java socket still asks the system
+            // for a SOCKS one. A socket factory of the caller's own is kept.
+            if (client.socketFactory === SocketFactory.getDefault()) builder.socketFactory(DirectSockets)
+        }
+        return builder.build()
     }
 
     /**
@@ -910,6 +1011,53 @@ public class HiveMindWssTransport(
 }
 
 /**
+ * The host to refuse when [endpoint], a `ws://` or `wss://` address that
+ * OkHttp read as [url], would send the access key readable over a network;
+ * null when it may be dialled.
+ *
+ * The host dialled decides, so `ws://127.0.0.1@hub.example` is `hub.example`.
+ * But OkHttp also rewrites some hosts to `127.0.0.1` or `localhost`, such as
+ * the IPv4-mapped `[::ffff:127.0.0.1]`. Every SDK reads the host as written,
+ * so those are refused, under the name they were written with.
+ */
+internal fun cleartextHostToRefuse(endpoint: String, url: HttpUrl): String? {
+    if (url.isHttps || url.host == "::1") return null
+    val written = writtenHost(endpoint)
+    val dialsLoopback = isLoopbackHubHost(url.host)
+    if (dialsLoopback && written == url.host) return null
+    val rewritten = dialsLoopback || (':' in written && ':' !in url.host)
+    return if (rewritten) written else url.host
+}
+
+/** The host of [endpoint] as it was written, in lower case: no user, port or brackets. */
+private fun writtenHost(endpoint: String): String {
+    val authority = endpoint.trim().substringAfter("://").trimStart('/', '\\')
+        .takeWhile { it !in "/\\?#" }.substringAfterLast('@')
+    val host = if (authority.startsWith("[")) authority.substring(1).substringBefore(']') else authority.substringBefore(':')
+    return host.lowercase()
+}
+
+/**
+ * Whether [host] never leaves this machine: `localhost`, an IPv4 address in
+ * `127.0.0.0/8` written as four plain decimal numbers, or `::1`.
+ *
+ * [host] is a host as OkHttp's `HttpUrl` gives it: lower case, an IPv6
+ * address in its shortest form and without brackets. Nothing is looked up. A
+ * name that only resolves to loopback, a short or hexadecimal spelling such
+ * as `127.1` or `0x7f.0.0.1`, and an octet with a leading zero are all "not
+ * loopback": refusing a link that was safe costs a setting, and dialling one
+ * that was not costs the access key.
+ */
+internal fun isLoopbackHubHost(host: String): Boolean {
+    if (host == "localhost" || host == "::1") return true
+    val octets = host.split('.')
+    if (octets.size != 4 || octets[0] != "127") return false
+    return octets.all { octet ->
+        octet.length in 1..3 && octet.all { it in '0'..'9' } && (octet.length == 1 || octet[0] != '0') && octet.toInt() <= 255
+    }
+}
+
+/**
  * The close codes (RFC 6455) a hub turns credentials away with: no status at
  * all (1005) for an access key it does not know and after a Noise abort, 1008
  * for a malformed authorization, and 1000 from hubs that close politely --
@@ -965,3 +1113,26 @@ internal fun hiveMessage(msgType: String, payload: JsonObject, metadata: JsonObj
         put("target_pubkey", JsonNull)
         put("source_peer", JsonNull)
     }
+
+/** Sockets that ask no proxy selector: each goes straight to its address. */
+private object DirectSockets : SocketFactory() {
+    override fun createSocket(): Socket = Socket(Proxy.NO_PROXY)
+
+    override fun createSocket(host: String, port: Int): Socket =
+        createSocket().apply { connect(InetSocketAddress(host, port)) }
+
+    override fun createSocket(host: InetAddress, port: Int): Socket =
+        createSocket().apply { connect(InetSocketAddress(host, port)) }
+
+    override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+        createSocket().apply {
+            bind(InetSocketAddress(localHost, localPort))
+            connect(InetSocketAddress(host, port))
+        }
+
+    override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
+        createSocket().apply {
+            bind(InetSocketAddress(localAddress, localPort))
+            connect(InetSocketAddress(address, port))
+        }
+}

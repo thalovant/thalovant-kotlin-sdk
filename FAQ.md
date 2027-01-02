@@ -1,5 +1,8 @@
 # FAQ: thalovant-kotlin-sdk
 
+**Why does `connect()` throw "Refusing ws:// to ..."?**
+The identity's hub address starts with `ws://` and the hub is not on this machine. The access key travels in the address, so on `ws://` anyone on the way can read it (`HiveMindWssTransport.endpoint`, `Transport.kt`). Use a `wss://` address. If the hub is on a network you trust, such as your own LAN, build the client with `ThalovantClient(identity, allowCleartext = true)`, or the transport with `HiveMindWssTransport(identity, allowCleartext = true)`. `localhost`, `127.0.0.0/8` and `::1` need nothing; a name that only resolves to this machine, `127.1` or `[::ffff:127.0.0.1]` is refused. The exception is `ThalovantCleartextRefusedException`, with the `host`. `HubSession.run()` ends with it at once, and `doctor()` gives it as the reason.
+
 **`emit()` returned. Does the hub have my event?**
 The hub held the connection when the event went out, and the event was written to it. That is all a send can say: a hub may still drop or deny an event without a word. Two exceptions: if you call `close()` while a send is still waiting for the hub, the send returns without knowing, and `HiveMindWssTransport.sendHiveMessage()` returns once the frame is written, without waiting. If you need an answer, use `ask()` or `query()`, or listen for the event that follows.
 

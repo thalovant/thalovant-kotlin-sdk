@@ -6,6 +6,8 @@
 | Version | 0.13.0 (build.gradle.kts, `SDK_VERSION` in Constants.kt) |
 | Public surface | ThalovantClient, ThalovantControlPlane, HubSession (src/main/kotlin/com/thalovant/sdk) |
 | Sent means held | a send returns once the hub is known to hold the session (KK, a frame from the hub, or 750 ms open after the handshake) or the caller closes the client, and throws `ThalovantClientKeyRejectedException` or `ThalovantIdentityException` on a refusal; `HiveMindWssTransport.sendHiveFrame` (Transport.kt) |
+| Plain `ws://` | refused to any host but `localhost`, `127.0.0.0/8` and `::1`, with `ThalovantCleartextRefusedException` (`host`; a `ThalovantConnectionException`; ends `HubSession.run()` at once, and no question waits for it), unless `allowCleartext = true` (`ThalovantClient`, `HiveMindWssTransport`; default false); `HiveMindWssTransport.endpoint`, `isLoopbackHubHost` (Transport.kt). `wss://` unchanged. Unreleased: after 0.13.0 |
+| Account profile | `ThalovantControlPlane.getProfile()`: `GET /v1/users/profile` with the bearer token, returns `AccountProfile` (`id`, `email`, `displayName`, `role`, which can be null, and `raw`) (ControlPlane.kt). Unreleased: after 0.13.0 |
 | Sleep, new network | `HubSession.run()` replaces its link: measured 2 to 3 s after a new network, about 1 s after a sleep of more than 20 s (`Moves.kt`); not while the app is suspended |
 | Nothing said | `ThalovantNoReplyException` (a `ThalovantTimeoutException`): the hub finished an `ask()` or `query()` with no speech and no intent failure; `HubSession` keeps its link. A plain `ThalovantTimeoutException`: the hub never said it finished |
 | Sign-in entry points | `ThalovantControlPlane.interactiveLogin(InteractiveLoginOptions)` (chooser), `browserLogin(BrowserLoginOptions)` (PKCE on a `127.0.0.1` loopback redirect, RFC 8252), `loginWithBrowser(DeviceLoginOptions)` (device login, RFC 8628), `login(email, password)` |
@@ -16,6 +18,7 @@
 | Connection kinds | `CONNECTION_TYPE_HOME_ASSISTANT`, `CONNECTION_TYPE_CONNECTOR` (a home bridge; ids in `spec.connectors`); `ConnectionProblemCode` and the typed exceptions of `Errors.kt`; `BootstrapIdentityResult.serves`, `servesWarning`, `replayed`; a replayed create throws `ThalovantCredentialsNotReplayedException` (needs thalovant-api #521) |
 | Chat apps (`/v1/bridges`) | not covered (`chat-apps` not applicable); see the Python, Node, Go or Rust SDK or the MCP server |
 | Validate | `./gradlew --no-daemon build -PtestJavaVersion=17` (CI also runs 21) |
+| Gradle | wrapper 9.2.0; `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties` is Gradle's published checksum. No dependency verification metadata yet (AUDIT.md) |
 | Release | merge to `main` with release-relevant changes -> `auto-release.yml` |
 
 **Managed hub recovery.** `ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeoutMs` or cancellation still limits the call. The client never repeats the command.

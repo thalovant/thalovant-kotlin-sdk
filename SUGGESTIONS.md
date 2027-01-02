@@ -1,5 +1,17 @@
 # Suggestions: thalovant-kotlin-sdk
 
+## Check what the build downloads
+
+- **Problem:** the Gradle distribution is now checked (`gradle/wrapper/gradle-wrapper.properties`), but the plugins and libraries are not, and nothing checks `gradle/wrapper/gradle-wrapper.jar`.
+- **Proposal:** on a cluster pod or in CI, run `./gradlew --write-verification-metadata sha256 build`, review and commit `gradle/verification-metadata.xml`; add a wrapper validation step to `ci.yml`, pinned to a commit.
+- **Impact:** medium. The release job runs with publishing secrets, and a swapped plugin would run there.
+
+## Say it when a background connection cannot ever work
+
+- **Problem:** `HubSession.warm()` swallows a refused `ws://` address (`ThalovantCleartextRefusedException`) and tries again on its ladder, so a program that only calls `warm()` and `probe()` never learns why it has no link. An identity with no usable endpoint has the same problem in `run()` too: it comes out as a plain `ThalovantConnectionException` (`HiveMindWssTransport.endpoint`) and is retried for ever.
+- **Proposal:** let `warm()` stop after a cleartext refusal and log it once, as thalovant-python-sdk does; give the unusable endpoint a type of its own that `run()` throws at once, in the same round in every SDK.
+- **Impact:** low. Every direct call already throws the reason.
+
 ## Let an app tell the session that the network changed
 
 - **Problem:** `HubSession.run()` finds a new network by looking every 2 seconds (`Moves.kt`). An Android app hears of it at once from `ConnectivityManager`, but has no way to pass it on: `LinkSupervisor.moved()` only serves a program that drives its own link.

@@ -68,6 +68,24 @@ private fun clientKeyRejectedMessage(keyFolder: String?, otherKeyFolder: String?
 public open class ThalovantConnectionException(message: String, cause: Throwable? = null) : ThalovantException(message, cause)
 
 /**
+ * This SDK refused a plain `ws://` link that would show the access key to the
+ * network: the hub is not on this machine and the caller did not set
+ * `allowCleartext` ([HiveMindWssTransport.allowCleartext]).
+ *
+ * Nothing was dialled, and only the caller can change the answer. So
+ * [HubSession.run] stops on it at once, a question does not wait for the link,
+ * and [doctor] gives it as the reason.
+ *
+ * [host] is the host the link names, an IPv6 address without brackets. The
+ * message names it and nothing else of the address: never the key, the query,
+ * the port or a `user:password@`.
+ */
+public class ThalovantCleartextRefusedException(public val host: String) : ThalovantConnectionException(
+    "Refusing ws:// to $host: the access key would travel unencrypted. " +
+        "Use wss://, or set allowCleartext = true if you trust this network.",
+)
+
+/**
  * A wait that ran out: the thing may still happen, later.
  *
  * Implemented by [ThalovantTimeoutException] and by

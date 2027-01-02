@@ -59,8 +59,9 @@ public suspend fun ThalovantClient.healthcheck(timeoutMs: Long = 6000): Thalovan
 
 /**
  * Connect diagnostics with status-only failures so failing URLs cannot disclose
- * access keys. A refusal is the exception: the connect check's detail is then
- * this SDK's own sentence about it, which holds no URL and no key.
+ * access keys. A refusal is the exception, the hub's or this SDK's own of a
+ * `ws://` address ([ThalovantCleartextRefusedException]): the connect check's
+ * detail is then this SDK's sentence about it, which holds no URL and no key.
  */
 public suspend fun ThalovantClient.doctor(timeoutMs: Long = 6000): ThalovantDoctorReport {
     val checks = mutableListOf(ThalovantDoctorCheck("identity", true, "Client identity loaded."))
@@ -69,6 +70,7 @@ public suspend fun ThalovantClient.doctor(timeoutMs: Long = 6000): ThalovantDoct
         checks += ThalovantDoctorCheck("connect", healthcheck(timeoutMs).ok, "Authenticated WSS transport state.")
     } catch (error: kotlinx.coroutines.CancellationException) { throw error }
       catch (refusal: ThalovantIdentityException) { checks += ThalovantDoctorCheck("connect", false, refusal.message.orEmpty()) }
+      catch (refused: ThalovantCleartextRefusedException) { checks += ThalovantDoctorCheck("connect", false, refused.message.orEmpty()) }
       catch (_: Exception) { checks += ThalovantDoctorCheck("connect", false, "Authenticated WSS connection failed.") }
     return ThalovantDoctorReport(checks)
 }
