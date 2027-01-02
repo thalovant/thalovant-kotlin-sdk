@@ -1,5 +1,14 @@
 # Audit
 
+## 2027-01-02 - The browser sign-in's token request followed redirects
+
+Nothing was run for this entry where it was written; the test runs in the pull request's checks.
+
+- **Found.** `ControlPlane.kt`, `onceHttpClient` (line 2226 at 9d4167f): `by lazy { httpClient.newBuilder()… }` reads the constructor parameter `httpClient` (line 645), not the hardened property of the same name (line 679). `request(…, retry = false)` (line 2194) uses it, and the only such call is the token exchange of `browserLogin()` (`exchangeBrowserCode`, line 1284). That request followed redirects and had no cleartext interceptor (`requireSecureTokenExchange` still checked the address first).
+- **Effect.** A `301`, `302` or `303` from the token endpoint was followed as a `GET`, and the answer accepted as the token. The code and the verifier were not repeated. It takes someone able to answer for the API's host.
+- **Fixed.** `this.httpClient`. Test: `BrowserLoginTest`, "a redirected exchange is not followed, whoever made the client".
+- **Open.** The parameter and the property still share a name, so the next initializer can make the same mistake: see `SUGGESTIONS.md`.
+
 ## 2027-01-02 - The publishing job built and tested with unchecked downloads
 
 Gradle ran on a cluster pod for this entry (Temurin 21 and 17, empty Gradle home for every proof), not on the machine it was written on. The upload to Maven Central was not run: see `MAINTENANCE_REPORT.md`.

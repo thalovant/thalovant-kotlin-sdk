@@ -293,6 +293,41 @@ class BrowserLoginTest {
     }
 
     @Test
+    fun `a redirected exchange is not followed, whoever made the client`(): Unit = runBlocking {
+        // Somewhere else, ready to hand out a token of its own choosing.
+        val elsewhere = MockWebServer()
+        elsewhere.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                json(200, """{"access_token":"tvpat_planted","token_type":"bearer","token_id":"planted"}""")
+        }
+        elsewhere.start()
+        try {
+            val following = okhttp3.OkHttpClient.Builder().followRedirects(true).followSslRedirects(true).build()
+            for (client in listOf<okhttp3.OkHttpClient?>(null, following)) {
+                for (status in listOf(301, 302, 303, 307, 308)) {
+                    val away: (JsonObject) -> MockResponse = {
+                        MockResponse().setResponseCode(status).setHeader("Location", elsewhere.url("/v1/auth/native/token"))
+                    }
+                    Api(tokenAnswer = away).use { api ->
+                        val plane = if (client == null) ThalovantControlPlane(api.url) else ThalovantControlPlane(api.url, httpClient = client)
+                        val started = start(plane) { handOver -> BrowserLoginOptions(openBrowser = false, prompt = handOver) }
+                        val parts = started.parts()
+                        get(parts.port, "/callback?code=secret-code-value&state=${parts.state}")
+                        val error = assertFailsWith<ThalovantApiException> { started.result() }
+                        assertEquals(status, error.statusCode, "status $status, client given: ${client != null}")
+                        assertFalse("secret-code-value" in error.toString())
+                        assertNull(plane.accessToken)
+                        assertEquals(1, api.requests.count { it == "POST /v1/auth/native/token" })
+                    }
+                }
+            }
+            assertEquals(0, elsewhere.requestCount, "the redirect was followed")
+        } finally {
+            elsewhere.shutdown()
+        }
+    }
+
+    @Test
     fun `scrubbing keeps the kind of error, its status and its retry hint`() {
         val original = apiException("Thalovant API request failed with HTTP 401.", 401, """{"detail":"bad nc_code_value"}""")
         original.retryAfterSeconds = 7.0

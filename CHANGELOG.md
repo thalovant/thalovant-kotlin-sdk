@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.3
+
+- **The browser sign-in's last request no longer follows a redirect.** `browserLogin()` ends with one request that trades the code for the token. That request went out on the HTTP client as it was given to the SDK (or the default one), not on the SDK's hardened copy, so a `301`, `302` or `303` answer was followed and whatever the next address answered was taken as the token. Every other request already refused redirects. Now this one does too, and the cleartext check applies to it as to the others.
+  - Read first: nothing to change in a program. A token endpoint that answers with a redirect now fails the sign-in with that status.
+  - 0.13.2 and the earlier versions with `browserLogin()` have the gap. Reaching it takes someone who can answer in the API's place; the code and the verifier were not sent on (the body is sent once).
+  - Test: `BrowserLoginTest`, "a redirected exchange is not followed, whoever made the client".
+- Records the reference of thalovant-python-sdk #145 (redirects on a session the caller passes in). The hub link was already covered: `HiveMindWssTransport` copies the client it is given with redirects off.
+
 ## 0.13.2
 
 - **The build checks everything it downloads.** `gradle/verification-metadata.xml` lists the SHA-256 of every plugin and library the build, the tests, the SBOM and the publishing use; a file that is not listed, or that changed, stops the build. Nothing changes in the SDK itself. If you build from source after changing a dependency, refresh the file (`FAQ.md`).
