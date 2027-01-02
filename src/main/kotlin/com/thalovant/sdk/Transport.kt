@@ -2,11 +2,15 @@ package com.thalovant.sdk
 
 import kotlinx.coroutines.ensureActive
 
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.Socket
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.selects.select
@@ -514,7 +518,11 @@ public class HiveMindWssTransport(
      */
     private fun clientFor(url: HttpUrl): OkHttpClient =
         if (url.isHttps || client.proxy != null || !isLoopbackHubHost(url.host)) client
-        else client.newBuilder().proxy(Proxy.NO_PROXY).build()
+        else client.newBuilder().proxy(Proxy.NO_PROXY).apply {
+            // Without an HTTP proxy, a plain Java socket still asks the system
+            // for a SOCKS one. A socket factory of the caller's own is kept.
+            if (client.socketFactory === SocketFactory.getDefault()) socketFactory(DirectSockets)
+        }.build()
 
     /**
      * Waits until [link], which is past its handshake, is accepted or ended. A
@@ -1098,3 +1106,26 @@ internal fun hiveMessage(msgType: String, payload: JsonObject, metadata: JsonObj
         put("target_pubkey", JsonNull)
         put("source_peer", JsonNull)
     }
+
+/** Sockets that ask no proxy selector: each goes straight to its address. */
+private object DirectSockets : SocketFactory() {
+    override fun createSocket(): Socket = Socket(Proxy.NO_PROXY)
+
+    override fun createSocket(host: String, port: Int): Socket =
+        createSocket().apply { connect(InetSocketAddress(host, port)) }
+
+    override fun createSocket(host: InetAddress, port: Int): Socket =
+        createSocket().apply { connect(InetSocketAddress(host, port)) }
+
+    override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+        createSocket().apply {
+            bind(InetSocketAddress(localHost, localPort))
+            connect(InetSocketAddress(host, port))
+        }
+
+    override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
+        createSocket().apply {
+            bind(InetSocketAddress(localAddress, localPort))
+            connect(InetSocketAddress(address, port))
+        }
+}

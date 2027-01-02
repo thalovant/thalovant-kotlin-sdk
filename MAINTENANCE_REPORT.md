@@ -14,6 +14,8 @@ Not changed: `wss://`, an allowed `ws://` link to another machine, and the accou
 
 Verification: what OkHttp 4.12.0 does with a proxy is assumed from knowledge of it, and the two tests are there to prove it; the parity checker was run on this repository alone. Not run: the compiler, every test, a phone with a Wi-Fi proxy.
 
+Found by the first CI run: with `Proxy.NO_PROXY`, a plain Java socket still asked the system's selector for a SOCKS proxy. `DirectSockets` (`Transport.kt`) asks none.
+
 Transparency Report: AI model Claude Fable 5.2 and Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes. Oversight: done at the owner's request; reviewed through the pull request.
 
 ## 2027-01-01 - A session stops on a refused ws:// address
