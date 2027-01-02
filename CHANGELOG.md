@@ -6,6 +6,7 @@
   - Read first: a program that used `ws://` to another machine stops connecting. Move it to `wss://`, or pass `allowCleartext = true` to `ThalovantClient` or `HiveMindWssTransport` for a network you trust.
   - `HubSession.run()` throws it at once instead of retrying, also when `warm()` or another call meets it during a wait. A question does not wait for the link, and `doctor()` gives the reason. Every other failure is retried as before.
   - A `ws://` link to this machine no longer goes through the system's proxy, which would receive the key: a program's own `ProxySelector`, or Android's Wi-Fi proxy, can name one for `localhost` too. An `httpClient` you pass in is covered as well, unless you set a proxy on it with `.proxy(...)`. `wss://` and an allowed `ws://` link to another machine use the proxy as before.
+  - A redirect is no longer followed on a hub link: the next address could be a plain `http://` one.
   - The constructors of 0.13.0 are kept, so code compiled against it still links.
   - Same rule as thalovant-python-sdk (`allow_cleartext`). Tests: `TransportTest`, `HomeLinkSessionTest`.
 - **`ThalovantControlPlane.getProfile()`** reads the signed-in account (`GET /v1/users/profile`) as an `AccountProfile`, as `get_profile` does in thalovant-python-sdk. Test: `ControlPlaneTest`.

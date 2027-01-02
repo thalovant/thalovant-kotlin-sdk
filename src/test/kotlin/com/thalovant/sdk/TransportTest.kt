@@ -371,6 +371,27 @@ class TransportTest {
         assertFalse((plain.transport as HiveMindWssTransport).allowCleartext)
     }
 
+    @Test
+    fun `a redirect is not followed, so the key goes nowhere else`() = runBlocking {
+        val elsewhere = MockWebServer()
+        try {
+            elsewhere.start()
+            val target = "http://localhost:${elsewhere.port}/?authorization=synthetic-key"
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", target))
+            val transport = HiveMindWssTransport(identity(), httpClient = OkHttpClient(), noiseStore = HiveMindNoiseStore(stateDir))
+            try {
+                val error = assertFailsWith<ThalovantException> { transport.connect(5000) }
+                assertFalse(error.stackTraceToString().contains("synthetic-key"))
+            } finally {
+                transport.disconnect()
+            }
+            assertEquals(1, server.requestCount)
+            assertEquals(0, elsewhere.requestCount)
+        } finally {
+            elsewhere.shutdown()
+        }
+    }
+
     /** Names one proxy for every address, as a program's own selector or Android's Wi-Fi setting can. */
     private class OneProxy(port: Int) : ProxySelector() {
         val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress(InetAddress.getByName("localhost"), port))

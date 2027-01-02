@@ -220,7 +220,7 @@ dashboard. It counts against your plan. `api.revokeApiToken()` revokes it.
 
 `api.getProfile()` reads the signed-in account (`GET /v1/users/profile`) as an
 `AccountProfile`: `id`, `email`, `displayName`, `role`, and `raw` for the rest.
-Every field can be null, and printing the profile prints the email address.
+The four text fields can be null, and printing the profile prints the email address.
 
 A denied sign-in throws `ThalovantDeviceLoginDeniedException`. A browser
 sign-in that nobody answers within 300 seconds (`timeoutMillis`) throws

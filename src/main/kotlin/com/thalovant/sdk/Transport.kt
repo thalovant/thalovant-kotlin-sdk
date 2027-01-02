@@ -505,24 +505,31 @@ public class HiveMindWssTransport(
     }
 
     /**
-     * The client to dial [url] with: [client], but without the system's proxy
-     * for a plain link to this machine.
+     * The client to dial [url] with: [client], with two differences that keep
+     * the access key, which is in the address, where it was sent.
      *
-     * Such a link is allowed because it never leaves the machine. OkHttp asks
-     * `ProxySelector.getDefault()`, and a program's own selector or Android's
-     * Wi-Fi proxy can name a proxy for `localhost` too, which would receive
-     * the access key readable. A client the caller supplied inherits that
-     * selector without a word, and one it chose cannot be told from it, so
-     * the guard is for both. Only [OkHttpClient.proxy] is always set by hand:
-     * it is kept. Every other setting of the client is kept as well.
+     * - No redirect is followed, on any link: a hub never answers with one, and
+     *   the next address could be a plain `http://` one.
+     * - A plain link to this machine takes no proxy from the system. It is
+     *   allowed because it never leaves the machine, but OkHttp asks
+     *   `ProxySelector.getDefault()`, and a program's own selector or Android's
+     *   Wi-Fi proxy can name a proxy for `localhost` too. A client the caller
+     *   supplied inherits that selector without a word, and one it chose cannot
+     *   be told from it, so the guard is for both. Only [OkHttpClient.proxy] is
+     *   always set by hand: it is kept.
+     *
+     * Every other setting of the client is kept as well.
      */
-    private fun clientFor(url: HttpUrl): OkHttpClient =
-        if (url.isHttps || client.proxy != null || !isLoopbackHubHost(url.host)) client
-        else client.newBuilder().proxy(Proxy.NO_PROXY).apply {
+    private fun clientFor(url: HttpUrl): OkHttpClient {
+        val builder = client.newBuilder().followRedirects(false).followSslRedirects(false)
+        if (!url.isHttps && client.proxy == null && isLoopbackHubHost(url.host)) {
+            builder.proxy(Proxy.NO_PROXY)
             // Without an HTTP proxy, a plain Java socket still asks the system
             // for a SOCKS one. A socket factory of the caller's own is kept.
-            if (client.socketFactory === SocketFactory.getDefault()) socketFactory(DirectSockets)
-        }.build()
+            if (client.socketFactory === SocketFactory.getDefault()) builder.socketFactory(DirectSockets)
+        }
+        return builder.build()
+    }
 
     /**
      * Waits until [link], which is past its handshake, is accepted or ended. A
