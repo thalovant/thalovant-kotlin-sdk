@@ -1,5 +1,15 @@
 # Maintenance Report
 
+## 2027-01-02: the version file is no parity evidence
+
+Why: the release of 0.13.1 stopped. `contracts/sdk-parity.json` recorded the hash of `Constants.kt`, which holds the version, so the automatic version commit made the record wrong and the parity check refused it.
+
+Changed: `Constants.kt` is no longer in the `runtime` evidence. It holds the version and the User-Agent, no behaviour. The record of the other files is unchanged.
+
+Verification: `check-sdk-parity.py --consumer thalovant-kotlin-sdk` passes on the 0.13.1 tree.
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: removed the entry and wrote this note, at the owner's request. Oversight: reviewed through the pull request.
+
 ## 2027-01-01 - A ws:// link to this machine never goes through the system's proxy
 
 Nothing here was compiled or run on the laptop it was written on; CI on the pull request has to.
