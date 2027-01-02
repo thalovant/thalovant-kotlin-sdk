@@ -7,7 +7,7 @@ Read first:
 - Merging this starts a release. `auto-release.yml` counts a file under `gradle/` as release-relevant, so the merge makes the next patch version, with no change in the SDK. That release is the first real run of the new `publish.yml`.
 - The upload to Maven Central was not run, and cannot be without the secrets. Everything before it was.
 - The approval for `maven-central` is now asked after the `build` job passed, a few minutes later than before.
-- The attestations now follow the upload, because they are made for the jar that was uploaded. If they fail, the version is already on Maven Central: run the workflow again for the tag, it skips the upload.
+- The attestations are now made after the upload, once the version is public, and only for a jar that is byte for byte the one Maven Central serves. If a step after the upload fails, the version is already published: run the workflow again for the tag once its POM is public (`RELEASING.md`), and it skips the upload.
 - A tag without `gradle/verification-metadata.xml` (0.13.1 and older) cannot be published by the new workflow.
 - After a dependency, plugin or Gradle update the build fails until the checksum file is refreshed (`FAQ.md`). Dependabot's security updates are on and do not refresh it.
 
@@ -36,9 +36,12 @@ Verified on that pod, each time from a fresh copy of the tree and an empty Gradl
 - `properties`, `build` (567 tests pass) and `cyclonedxBom` with Gradle on 21; `build -PtestJavaVersion=17` (567 pass) and `publishToMavenLocal` with Gradle on 17.
 - The publishing job's tasks with a throwaway signing key, up to the upload: `signMavenPublication publishToMavenLocal` passes and signs the five files; `publishAndReleaseToMavenCentral --dry-run` lists the same tasks plus the two of the upload.
 - A changed checksum, a removed entry and a machine without JDK 17 each fail the build (same cache as the first run). `--dependency-verification strict` fails where a `lenient` line in `gradle.properties` would pass.
-- The jar has the same SHA-256 in all four builds, and the jar that is published equals `build/libs/`.
+- The jar has the same SHA-256 in all four builds, and the jar that is published equals `build/libs/`. The tag v0.13.0 rebuilt on the pod gives the jar Maven Central serves for 0.13.0 (`7275352b…f9e11abe`), which a GitHub runner built on 2026-12-26.
+- The shell of the step that picks the jar to attest, run by hand against 0.13.0 on Maven Central: it passes for a matching jar on both paths and stops for a jar that differs.
 - The refresh command of `FAQ.md` leaves the committed file byte for byte unchanged.
 - From the laptop, on another network: all 356 checksums against the repositories (see `AUDIT.md`), and `gradle-wrapper.jar` against Gradle's published checksum.
+
+Review (CodeRabbit, two findings, both taken): a second run attested the build job's jar without comparing it with Maven Central, and a second run right after a failed attestation would have uploaded again. Hence the order above and the comparison. Codex found nothing.
 
 Not verified: the upload and `prepareMavenCentralPublishing`, which only a release runs; the hand-over of the artifact between the two jobs, the approval and the attestations on GitHub; `-PtestJavaVersion=21` on the pod (CI on the pull request runs it); an IDE import.
 

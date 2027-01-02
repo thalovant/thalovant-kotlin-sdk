@@ -175,44 +175,6 @@ jobs:
           test -f gradle/verification-metadata.xml
           ./gradlew --no-daemon --dependency-verification strict -Porg.gradle.java.installations.auto-download=false publishAndReleaseToMavenCentral
 
-      # The jar that is attested and attached is the one this run sent to
-      # Maven Central. On a run that publishes nothing (the version is already
-      # there), it is the jar the build job made.
-      - name: Collect the jar and the SBOM
-        id: artifacts
-        env:
-          PROJECT_VERSION: ${{ steps.version.outputs.version }}
-          PUBLISHED_NOW: ${{ steps.registry.outputs.exists == 'false' }}
-        run: |
-          JAR="thalovant-sdk-$PROJECT_VERSION.jar"
-          SBOM="thalovant-sdk-$PROJECT_VERSION.cdx.json"
-          mkdir -p "$RUNNER_TEMP/release-artifacts"
-          if [ "$PUBLISHED_NOW" = "true" ]; then
-            cp "build/libs/$JAR" "$RUNNER_TEMP/release-artifacts/"
-            if cmp -s "build/libs/$JAR" "$RUNNER_TEMP/tested/$JAR"; then
-              echo "::notice::The published jar is byte for byte the jar the build job tested."
-            else
-              echo "::warning::The published jar differs from the jar the build job tested (same commit, built twice). The published one is attested and attached."
-            fi
-          else
-            cp "$RUNNER_TEMP/tested/$JAR" "$RUNNER_TEMP/release-artifacts/"
-          fi
-          cp "$RUNNER_TEMP/tested/$SBOM" "$RUNNER_TEMP/release-artifacts/"
-          sha256sum "$RUNNER_TEMP/release-artifacts/$JAR" "$RUNNER_TEMP/tested/$JAR"
-          echo "jar=$RUNNER_TEMP/release-artifacts/$JAR" >> "$GITHUB_OUTPUT"
-          echo "sbom=$RUNNER_TEMP/release-artifacts/$SBOM" >> "$GITHUB_OUTPUT"
-
-      - name: Attest artifact provenance
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ steps.artifacts.outputs.jar }}
-
-      - name: Attest artifact SBOM
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ steps.artifacts.outputs.jar }}
-          sbom-path: ${{ steps.artifacts.outputs.sbom }}
-
       - name: Verify Maven Central version
         env:
           PROJECT_VERSION: ${{ steps.version.outputs.version }}
@@ -233,6 +195,54 @@ jobs:
           echo "status at https://central.sonatype.com/publishing/deployments and re-run this step (or poll" >&2
           echo "https://repo1.maven.org/maven2/com/thalovant/thalovant-sdk/ manually) before assuming failure." >&2
           exit 1
+
+      # Runs once the version is public, so a second run of this workflow
+      # always finds it and skips the upload. The jar that is attested and
+      # attached is the one this run uploaded, or on a run that uploads nothing
+      # the one the build job made, and only if it is byte for byte the jar
+      # Maven Central serves.
+      - name: Collect the jar and the SBOM
+        id: artifacts
+        env:
+          PROJECT_VERSION: ${{ steps.version.outputs.version }}
+          PUBLISHED_NOW: ${{ steps.registry.outputs.exists == 'false' }}
+        run: |
+          JAR="thalovant-sdk-$PROJECT_VERSION.jar"
+          SBOM="thalovant-sdk-$PROJECT_VERSION.cdx.json"
+          TESTED="$RUNNER_TEMP/tested/$JAR"
+          if [ "$PUBLISHED_NOW" = "true" ]; then
+            BUILT="build/libs/$JAR"
+            if cmp -s "$BUILT" "$TESTED"; then
+              echo "::notice::The published jar is byte for byte the jar the build job tested."
+            else
+              echo "::warning::The published jar differs from the jar the build job tested (same commit, built twice)."
+            fi
+          else
+            BUILT="$TESTED"
+          fi
+          curl -sfL --retry 5 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/central.jar" \
+            "https://repo1.maven.org/maven2/com/thalovant/thalovant-sdk/$PROJECT_VERSION/$JAR"
+          sha256sum "$BUILT" "$RUNNER_TEMP/central.jar"
+          if ! cmp -s "$BUILT" "$RUNNER_TEMP/central.jar"; then
+            echo "::error::The jar this run built is not the jar Maven Central serves for $PROJECT_VERSION. Nothing is attested or attached."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/release-artifacts"
+          cp "$BUILT" "$RUNNER_TEMP/release-artifacts/$JAR"
+          cp "$RUNNER_TEMP/tested/$SBOM" "$RUNNER_TEMP/release-artifacts/$SBOM"
+          echo "jar=$RUNNER_TEMP/release-artifacts/$JAR" >> "$GITHUB_OUTPUT"
+          echo "sbom=$RUNNER_TEMP/release-artifacts/$SBOM" >> "$GITHUB_OUTPUT"
+
+      - name: Attest artifact provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.artifacts.outputs.jar }}
+
+      - name: Attest artifact SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.artifacts.outputs.jar }}
+          sbom-path: ${{ steps.artifacts.outputs.sbom }}
 
       - name: Attach jar and SBOM to the GitHub release
         if: env.RELEASE_TAG != ''

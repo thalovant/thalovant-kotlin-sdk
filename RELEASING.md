@@ -43,12 +43,14 @@ together in a release. `DEFAULT_USER_AGENT` is derived from `SDK_VERSION`
    with the Maven Central token and the signing key. It tests nothing; its one
    Gradle run is `publishAndReleaseToMavenCentral`, in which the Maven Central
    plugin compiles and packs the jar again, signs the bundle and uploads it to
-   the Central Portal. The job then attests provenance and SBOM for the jar it
-   published, and polls
+   the Central Portal. The job then polls
    `https://repo1.maven.org/maven2/com/thalovant/thalovant-sdk/` until the
    version appears. Central sync takes 10-30 minutes; a verification timeout
    usually means the sync is slow, not that the publish failed — check
    https://central.sonatype.com/publishing/deployments before re-running.
+   Last, it attests provenance and SBOM and attaches the jar to the GitHub
+   release, only if the jar it built is byte for byte the one Maven Central
+   serves.
 5. Validate a clean-project dependency resolution of
    `com.thalovant:thalovant-sdk:<version>` and an import smoke test on JVM 17
    before declaring the release complete.
