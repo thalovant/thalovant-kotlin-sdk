@@ -1,5 +1,21 @@
 # Maintenance Report
 
+## 2027-01-01 - A ws:// link to this machine never goes through the system's proxy
+
+Nothing here was compiled or run on the laptop it was written on; CI on the pull request has to.
+
+Why: a `ws://` link to this machine is allowed because it does not leave it. A `ProxySelector` that names a proxy for `localhost`, a program's own or Android's, sent it to that proxy with the access key readable.
+
+Changed: `Transport.kt` (`clientFor`, used by `connectOnce`), two tests in `TransportTest.kt`, the hashes and a sentence of `contracts/sdk-parity.json`, `README.md`, `CHANGELOG.md`, `AUDIT.md`.
+
+Decision: the guard also covers a client the caller supplied, because such a client inherits the system's selector silently. A proxy set on it with `.proxy(...)` is always the caller's own choice and is kept. A selector set on it with `.proxySelector(...)` cannot be told from an inherited one, so it is not asked for these links.
+
+Not changed: `wss://`, an allowed `ws://` link to another machine, and the account API (see `AUDIT.md`).
+
+Verification: what OkHttp 4.12.0 does with a proxy is assumed from knowledge of it, and the two tests are there to prove it; the parity checker was run on this repository alone. Not run: the compiler, every test, a phone with a Wi-Fi proxy.
+
+Transparency Report: AI model Claude Fable 5.2 and Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes. Oversight: done at the owner's request; reviewed through the pull request.
+
 ## 2027-01-01 - A session stops on a refused ws:// address
 
 Nothing here was compiled or run, like the entry below. Run `./gradlew build` on JVM 17 and 21 before this is merged.

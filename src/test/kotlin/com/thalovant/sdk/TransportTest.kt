@@ -1,6 +1,14 @@
 package com.thalovant.sdk
 
+import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -34,6 +42,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 
 private const val CRYPTO_KEY = "0123456789abcdef"
 
@@ -360,6 +369,78 @@ class TransportTest {
         // Without the option, a kept session id still builds a transport that refuses.
         val plain = ThalovantClient(identity("ws://hub.example/runtime"), noiseStore = store, hubSessionId = "kitchen")
         assertFalse((plain.transport as HiveMindWssTransport).allowCleartext)
+    }
+
+    /** Names one proxy for every address, as a program's own selector or Android's Wi-Fi setting can. */
+    private class OneProxy(port: Int) : ProxySelector() {
+        val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress(InetAddress.getByName("localhost"), port))
+        val asked = CopyOnWriteArrayList<String>()
+
+        override fun select(uri: URI?): List<Proxy> {
+            asked += uri.toString()
+            return listOf(proxy)
+        }
+
+        override fun connectFailed(uri: URI?, address: SocketAddress?, error: IOException?) = Unit
+    }
+
+    /** Runs [block] with the system naming a proxy for every address, and puts the system's own selector back. */
+    private fun withSystemProxy(block: suspend (proxy: MockWebServer, selector: OneProxy) -> Unit) {
+        val before = ProxySelector.getDefault()
+        val proxy = MockWebServer()
+        try {
+            proxy.start()
+            val selector = OneProxy(proxy.port)
+            ProxySelector.setDefault(selector)
+            runBlocking { block(proxy, selector) }
+        } finally {
+            ProxySelector.setDefault(before)
+            proxy.shutdown()
+        }
+    }
+
+    @Test
+    fun `a ws link to this machine never goes through the system's proxy`() {
+        startHub()
+        withSystemProxy { proxy, selector ->
+            // A client built now inherits the selector, as the SDK's own does in a fresh program.
+            val transport = HiveMindWssTransport(
+                identity("ws://localhost:${server.port}"), httpClient = OkHttpClient(), noiseStore = HiveMindNoiseStore(stateDir),
+            )
+            try {
+                transport.connect(5000)
+                assertTrue(transport.handshakeComplete)
+            } finally {
+                transport.disconnect()
+            }
+            assertEquals(emptyList(), selector.asked.toList())
+            assertEquals(0, proxy.requestCount)
+        }
+    }
+
+    @Test
+    fun `every other link keeps the proxy it had`() = withSystemProxy { proxy, selector ->
+        val store = HiveMindNoiseStore(stateDir)
+        suspend fun seenByProxy(endpoint: String, client: OkHttpClient, allowCleartext: Boolean = false): RecordedRequest {
+            proxy.enqueue(MockResponse().setResponseCode(503))
+            val transport = HiveMindWssTransport(identity(endpoint), httpClient = client, noiseStore = store, allowCleartext = allowCleartext)
+            try {
+                assertFailsWith<ThalovantException>(endpoint) { transport.connect(5000) }
+            } finally {
+                transport.disconnect()
+            }
+            return assertNotNull(proxy.takeRequest(5, TimeUnit.SECONDS), endpoint)
+        }
+
+        val allowed = seenByProxy("ws://hub.example/runtime", OkHttpClient(), allowCleartext = true)
+        assertEquals("GET", allowed.method)
+        assertEquals("hub.example", allowed.getHeader("Host"))
+        // wss:// opens a tunnel: the proxy learns the host, never the address with the key.
+        val secure = seenByProxy("wss://hub.example/runtime", OkHttpClient())
+        assertEquals("CONNECT hub.example:443 HTTP/1.1", secure.requestLine)
+        // A proxy the caller set by hand on its own client is the caller's choice.
+        val chosen = seenByProxy("ws://localhost:5678", OkHttpClient.Builder().proxy(selector.proxy).build())
+        assertEquals("localhost:5678", chosen.getHeader("Host"))
     }
 
     @Test

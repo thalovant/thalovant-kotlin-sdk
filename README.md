@@ -165,6 +165,9 @@ val transport = HiveMindWssTransport(identity, allowCleartext = true)
   such as `127.1` or `[::ffff:127.0.0.1]`, is refused like any other host.
 - `ThalovantClient.fromIdentityFile` has no such option: use
   `ThalovantClient(ThalovantIdentity.fromFile(path), allowCleartext = true)`.
+- A `ws://` link to this machine never goes through the system's proxy, which
+  would receive the key. A proxy you set yourself with `.proxy(...)` on your own
+  `httpClient` is used.
 - On Android the system's own cleartext rule still applies.
 - thalovant-python-sdk has the same rule (`allow_cleartext`).
 

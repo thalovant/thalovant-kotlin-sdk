@@ -2,6 +2,7 @@ package com.thalovant.sdk
 
 import kotlinx.coroutines.ensureActive
 
+import java.net.Proxy
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -95,6 +96,10 @@ public class HiveMindWssTransport(
      * [ThalovantCleartextRefusedException]. Set this to true for a hub on a network
      * you trust, such as one on your own LAN that has no certificate. `wss://`
      * is never affected.
+     *
+     * A `ws://` link to this machine is dialled without the system's proxy,
+     * which would receive the key. That holds for an `httpClient` you pass in
+     * too, unless you set a proxy on it with [OkHttpClient.Builder.proxy].
      */
     public val allowCleartext: Boolean = false,
 ) : HiveMindRuntimeTransport {
@@ -450,9 +455,10 @@ public class HiveMindWssTransport(
             .url(target)
             .header("User-Agent", userAgent)
             .build()
+        val dialler = clientFor(request.url)
         val webSocket = synchronized(sendLock) {
             check(attempt == generation) { "HiveMind connection was cancelled." }
-            client.newWebSocket(request, SocketListener(attempt)).also { socket = it }
+            dialler.newWebSocket(request, SocketListener(attempt)).also { socket = it }
         }
         try {
             opened.await()
@@ -493,6 +499,22 @@ public class HiveMindWssTransport(
             throw error
         }
     }
+
+    /**
+     * The client to dial [url] with: [client], but without the system's proxy
+     * for a plain link to this machine.
+     *
+     * Such a link is allowed because it never leaves the machine. OkHttp asks
+     * `ProxySelector.getDefault()`, and a program's own selector or Android's
+     * Wi-Fi proxy can name a proxy for `localhost` too, which would receive
+     * the access key readable. A client the caller supplied inherits that
+     * selector without a word, and one it chose cannot be told from it, so
+     * the guard is for both. Only [OkHttpClient.proxy] is always set by hand:
+     * it is kept. Every other setting of the client is kept as well.
+     */
+    private fun clientFor(url: HttpUrl): OkHttpClient =
+        if (url.isHttps || client.proxy != null || !isLoopbackHubHost(url.host)) client
+        else client.newBuilder().proxy(Proxy.NO_PROXY).build()
 
     /**
      * Waits until [link], which is past its handshake, is accepted or ended. A
