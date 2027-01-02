@@ -1,5 +1,20 @@
 # Audit
 
+## 2027-01-02 - The publishing job built and tested with unchecked downloads
+
+Gradle ran on a cluster pod for this entry (Temurin 21 and 17, empty Gradle home for every proof), not on the machine it was written on. The upload to Maven Central was not run: see `MAINTENANCE_REPORT.md`.
+
+- **Found.** `publish.yml`, job `publish` (environment `maven-central`), ran `./gradlew build` (line 79 at 2d5fa7c) and `cyclonedxBom` (line 86) before the publish step (line 115). That job receives the Maven Central token and the signing key, and nothing checked the plugins and libraries those runs download. A changed plugin, library or test dependency would have run beside the secrets, and so did the SDK's own tests.
+- **Fixed: every download is checked.** `gradle/verification-metadata.xml` holds the SHA-256 of the 356 files (201 modules) that `build`, `cyclonedxBom`, `publishToMavenLocal` and `publishAndReleaseToMavenCentral` resolve. Gradle refuses a file that is not listed or differs, in every Gradle run of every workflow. From an empty Gradle home, `build` passes with Gradle on 21 and on 17 (567 tests each). A changed checksum for `okhttp-4.12.0.jar` stops `compileKotlin` ("Dependency verification failed"), and a removed entry for the Maven Central plugin stops the build while it is configured.
+- **Fixed: nothing is tested beside the secrets.** `publish.yml` now has a job `build` (line 31: no environment, a read-only token) that builds, tests and makes the SBOM, and the job `publish` (line 90) with the environment. `publish` takes the tested jar and the SBOM as an artifact and runs Gradle once (line 168).
+- **Known: the publishing job still compiles.** That one run is `publishAndReleaseToMavenCentral`. The Maven Central plugin (`com.vanniktech.maven.publish` 0.34.0) signs and uploads what its own run builds and cannot take a jar from another job, so `compileKotlin`, `jar`, `sourcesJar`, the signing and the upload happen there. No test does. The step refuses to start without the checksum file and passes `--dependency-verification strict`, which a `lenient` line in `gradle.properties` does not override (checked). The jar came out byte for byte the same in four builds (four folders, Gradle on 21 and on 17, with and without signing); the job writes in its log whether the published jar equals the tested one, and attests the published one.
+- **Known: the checksums are first use.** They are what Maven Central and the Gradle Plugin Portal served on 2027-01-02. All 356 were compared from a second network: 90 with the `.sha256` the repository publishes, 266 with the file downloaded again. They say a file has not changed since that day, not who made it: PGP signatures are not verified.
+- **Known: what the file does not cover.** The JDK, which comes from the runner image and `actions/setup-java`: Gradle's own JDK download is switched off in `ci.yml` (line 45) and `publish.yml` with `-Porg.gradle.java.installations.auto-download=false`, and a build with no JDK 17 on the machine fails (checked). The Gradle distribution, which has its own checksum (entry below). Sources and javadoc jars, which only an IDE downloads. Anything a plugin fetches with its own HTTP client: Gradle's guide says it cannot check that.
+- **Open.** `gradle/wrapper/gradle-wrapper.jar` has the SHA-256 Gradle publishes for 9.2.0 (`423cb469ccc0…8f57e8d9`, `https://services.gradle.org/distributions/gradle-9.2.0-wrapper.jar.sha256`). It was compared by hand; no workflow compares it.
+- **Open.** `auto-release.yml`, job `release` (lines 216 to 257), still runs `./gradlew build` and `publishToMavenLocal` (lines 236 and 241) in a job whose token can write to the repository and start workflows (lines 10 to 12). Its downloads are checked now; its tests still run beside that token.
+- **Open.** Dependabot's security updates are on for this repository and do not refresh the checksum file: `CI / test` fails on such a pull request until someone runs the command in `FAQ.md` on its branch.
+- **Open.** A tag without the checksum file (0.13.1 and older) cannot be published by the new workflow: the publish step stops at line 167.
+
 ## 2027-01-01 - Security and parity review: plain ws://, the account profile, the Gradle download
 
 Nothing in this entry was compiled or run: see `MAINTENANCE_REPORT.md`.
@@ -16,8 +31,6 @@ Nothing in this entry was compiled or run: see `MAINTENANCE_REPORT.md`.
 - **Fixed.** `ThalovantControlPlane.getProfile()` and `AccountProfile` (`ControlPlane.kt`): `GET /v1/users/profile` with the bearer token, the object inside `data` or the whole answer when there is none, errors as for every call. Tests: `ControlPlaneTest`, the three `getProfile` tests. Only the four fields the reference names are modelled; no answer of the real API was read.
 - **Found.** `gradle/wrapper/gradle-wrapper.properties` had no `distributionSha256Sum`: CI and the release ran whatever `gradle-9.2.0-bin.zip` the download returned.
 - **Fixed.** `distributionSha256Sum` is the value Gradle publishes at `https://services.gradle.org/distributions/gradle-9.2.0-bin.zip.sha256`.
-- **Open.** No dependency verification metadata (`gradle/verification-metadata.xml`): the plugins and libraries the build downloads are not checked against known hashes. Writing it needs a Gradle run.
-- **Open.** `gradle/wrapper/gradle-wrapper.jar` itself is not checked by any workflow.
 
 ## 2026-12-26 - A session follows a sleep and a new network
 

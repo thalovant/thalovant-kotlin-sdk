@@ -18,7 +18,9 @@
 | Connection kinds | `CONNECTION_TYPE_HOME_ASSISTANT`, `CONNECTION_TYPE_CONNECTOR` (a home bridge; ids in `spec.connectors`); `ConnectionProblemCode` and the typed exceptions of `Errors.kt`; `BootstrapIdentityResult.serves`, `servesWarning`, `replayed`; a replayed create throws `ThalovantCredentialsNotReplayedException` (needs thalovant-api #521) |
 | Chat apps (`/v1/bridges`) | not covered (`chat-apps` not applicable); see the Python, Node, Go or Rust SDK or the MCP server |
 | Validate | `./gradlew --no-daemon build -PtestJavaVersion=17` (CI also runs 21) |
-| Gradle | wrapper 9.2.0; `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties` is Gradle's published checksum. No dependency verification metadata yet (AUDIT.md) |
+| Gradle | wrapper 9.2.0; `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties` is Gradle's published checksum |
+| Checked downloads | `gradle/verification-metadata.xml`: SHA-256 of every plugin and library (201 modules, 356 files); a file that is missing there or changed stops the build. Refresh after a version change: `./gradlew --write-verification-metadata sha256 build cyclonedxBom publishToMavenLocal` (FAQ.md). Not covered: the JDK, `gradle-wrapper.jar`, sources and javadoc jars (AUDIT.md) |
 | Release | merge to `main` with release-relevant changes -> `auto-release.yml` |
+| Publish jobs | `publish.yml`: `build` (no environment, no secret) builds, tests and makes the SBOM; `publish` (environment `maven-central`, the token and the signing key) runs one Gradle task, `publishAndReleaseToMavenCentral`, which compiles and packs the jar again before it signs and uploads |
 
 **Managed hub recovery.** `ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeoutMs` or cancellation still limits the call. The client never repeats the command.

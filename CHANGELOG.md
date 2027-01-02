@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The build checks everything it downloads.** `gradle/verification-metadata.xml` lists the SHA-256 of every plugin and library the build, the tests, the SBOM and the publishing use; a file that is not listed, or that changed, stops the build. Nothing changes in the SDK itself. If you build from source after changing a dependency, refresh the file (`FAQ.md`).
+- The release builds and tests in a job that holds no secret; the job with the Maven Central token and the signing key only publishes.
+
 ## 0.13.1
 
 - **A plain `ws://` hub address is refused unless the hub is on this machine.** The access key travels in the address, so on `ws://` anyone between the program and the hub could read it. `connect()` now throws `ThalovantCleartextRefusedException` (new, a `ThalovantConnectionException` with a `host`; "Refusing ws:// to <host>: ...") before anything is dialled. `localhost`, `127.0.0.0/8` and `::1` are dialled as before, and `wss://` is unchanged.

@@ -1,5 +1,49 @@
 # Maintenance Report
 
+## 2027-01-02: every download is checked, and the release tests away from its secrets
+
+Read first:
+
+- Merging this starts a release. `auto-release.yml` counts a file under `gradle/` as release-relevant, so the merge makes the next patch version, with no change in the SDK. That release is the first real run of the new `publish.yml`.
+- The upload to Maven Central was not run, and cannot be without the secrets. Everything before it was.
+- The approval for `maven-central` is now asked after the `build` job passed, a few minutes later than before.
+- The attestations now follow the upload, because they are made for the jar that was uploaded. If they fail, the version is already on Maven Central: run the workflow again for the tag, it skips the upload.
+- A tag without `gradle/verification-metadata.xml` (0.13.1 and older) cannot be published by the new workflow.
+- After a dependency, plugin or Gradle update the build fails until the checksum file is refreshed (`FAQ.md`). Dependabot's security updates are on and do not refresh it.
+
+Why: after the theft of CI secrets on 2026-12-31, a security review left one finding open here. The job that holds the Maven Central token and the signing key also built and tested, with plugins and libraries that nothing checked.
+
+Changed:
+
+- `gradle/verification-metadata.xml` (new): SHA-256 of 356 files in 201 modules. Sources and javadoc jars are trusted without a checksum, as Gradle's guide advises, so an IDE import keeps working.
+- `.github/workflows/publish.yml`: job `build` (no environment, read-only token) builds, tests and makes the SBOM; job `publish` (environment `maven-central`) reads the version from `build.gradle.kts`, takes the jar and the SBOM from `build`, and runs Gradle once, `publishAndReleaseToMavenCentral`, with `--dependency-verification strict` and only if the checksum file is there. The Maven Central plugin compiles and packs the jar again in that run; it has no way to upload a jar from another job. Both jobs check out without keeping the token. `actions/upload-artifact` and `actions/download-artifact` are new here, at the commits the organization's list approves; nothing else in this repository offered a pin to reuse.
+- `.github/workflows/ci.yml`, job `test`, and both jobs of `publish.yml`: `-Porg.gradle.java.installations.auto-download=false`, so Gradle never downloads a JDK by itself. The run on 21 shows on every pull request that the runner's JDK 17 is found.
+- `AUDIT.md`, `FAQ.md`, `QUICK_FACTS.md`, `SUGGESTIONS.md`, `RELEASING.md`, `CHANGELOG.md` (notes for the release the merge sets off).
+
+Not changed: what triggers a release, the version, `contracts/sdk-parity.json` (no file it records changed), `auto-release.yml`.
+
+How the file was made, on a pod with Temurin 21, JDK 17 beside it, an empty Gradle home and no secret:
+
+```sh
+./gradlew --no-daemon --write-verification-metadata sha256 build cyclonedxBom publishToMavenLocal
+./gradlew --no-daemon --write-verification-metadata sha256 publishAndReleaseToMavenCentral --dry-run
+```
+
+The second command added nothing: its `verification-metadata.dryrun.xml` was the same file.
+
+Verified on that pod, each time from a fresh copy of the tree and an empty Gradle home unless said:
+
+- `properties`, `build` (567 tests pass) and `cyclonedxBom` with Gradle on 21; `build -PtestJavaVersion=17` (567 pass) and `publishToMavenLocal` with Gradle on 17.
+- The publishing job's tasks with a throwaway signing key, up to the upload: `signMavenPublication publishToMavenLocal` passes and signs the five files; `publishAndReleaseToMavenCentral --dry-run` lists the same tasks plus the two of the upload.
+- A changed checksum, a removed entry and a machine without JDK 17 each fail the build (same cache as the first run). `--dependency-verification strict` fails where a `lenient` line in `gradle.properties` would pass.
+- The jar has the same SHA-256 in all four builds, and the jar that is published equals `build/libs/`.
+- The refresh command of `FAQ.md` leaves the committed file byte for byte unchanged.
+- From the laptop, on another network: all 356 checksums against the repositories (see `AUDIT.md`), and `gradle-wrapper.jar` against Gradle's published checksum.
+
+Not verified: the upload and `prepareMavenCentralPublishing`, which only a release runs; the hand-over of the artifact between the two jobs, the approval and the attestations on GitHub; `-PtestJavaVersion=21` on the pod (CI on the pull request runs it); an IDE import.
+
+AI: Claude Fable 5.2 (Claude Code), at the owner's request, reviewed through the pull request
+
 ## 2027-01-02: the version file is no parity evidence
 
 Why: the release of 0.13.1 stopped. `contracts/sdk-parity.json` recorded the hash of `Constants.kt`, which holds the version, so the automatic version commit made the record wrong and the parity check refused it.
